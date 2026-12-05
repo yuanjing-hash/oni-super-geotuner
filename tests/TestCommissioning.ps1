@@ -27,10 +27,15 @@ try {
     }
 
     $components = ($config.Methods | Where-Object Name -eq 'DoPostConfigureComplete').Body.Instructions
-    foreach ($component in 'GeoTunerWorkable', 'ManualDeliveryKG') {
-        if (!($components | Where-Object { $_.Operand.FullName -match "AddOrGet<$component>" })) {
-            throw "Expected the original game component $component."
+    foreach ($component in 'GeoTunerWorkable', 'ManualDeliveryKG', 'OniSuperGeotuner.SuperTunerTargetDisplay') {
+        $argument = [regex]::Escape($component)
+        if (!($components | Where-Object { $_.Operand.FullName -match "AddOrGet<$argument>" })) {
+            throw "Expected the building component $component."
         }
+    }
+    $superDefinition = ($config.Methods | Where-Object Name -eq 'CreateBuildingDef').Body.Instructions
+    if (!($superDefinition | Where-Object { $_.Operand -eq 'oni_super_geotuner_kanim' })) {
+        throw 'Expected the packaged original Super Geotuner animation.'
     }
 
     $methods = @($tuner.Methods | Where-Object HasBody)

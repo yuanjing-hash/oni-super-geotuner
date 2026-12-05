@@ -1,2 +1,4 @@
 /build/
 /dist/
+/art/build/
+/art/__pycache__/

@@ -37,6 +37,12 @@ $versionLine = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'mod_info.yam
     Where-Object { $_ -match '^version: [0-9]+\.[0-9]+\.[0-9]+$' })
 if ($versionLine.Count -ne 1) { throw 'mod_info.yaml must supply an unambiguous three-part version.' }
 $version = $versionLine[0].Substring(9)
+$animDirectory = 'anim/assets/oni_super_geotuner'
+$animNames = @('oni_super_geotuner.png', 'oni_super_geotuner_build.bytes', 'oni_super_geotuner_anim.bytes')
+$animPaths = @($animNames | ForEach-Object { "$animDirectory/$_" })
+& python -X utf8 (Join-Path $PSScriptRoot 'art/build_station.py') verify
+if ($LASTEXITCODE -ne 0) { throw 'Original station animation verification failed.' }
+
 $copy = Join-Path $output 'copy'
 $runtimePath = 'mods/local/OniSuperGeotuner'
 $runtime = Join-Path $copy $runtimePath
@@ -56,9 +62,14 @@ $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter 
 & $Compiler /nologo /target:library /langversion:7.3 /deterministic+ /optimize+ /warnaserror+ `
     "/out:$dll" @references @sources
 if ($LASTEXITCODE -ne 0) { throw 'Super Geotuner compilation failed.' }
-$runtimeFiles = @('OniSuperGeotuner.dll', 'mod.yaml', 'mod_info.yaml')
+$runtimeFiles = @('OniSuperGeotuner.dll', 'mod.yaml', 'mod_info.yaml') + $animPaths
 foreach ($name in $runtimeFiles | Where-Object { $_ -like '*.yaml' }) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $runtime
+}
+$runtimeAnimDirectory = Join-Path $runtime $animDirectory
+New-Item -ItemType Directory -Force -Path $runtimeAnimDirectory | Out-Null
+foreach ($path in $animPaths) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $path) -Destination $runtimeAnimDirectory
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs/install.txt') -Destination (Join-Path $copy '使用说明.txt')
 

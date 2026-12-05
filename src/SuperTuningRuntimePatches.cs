@@ -145,14 +145,12 @@ namespace OniSuperGeotuner
                 this.destination = destination;
             }
 
-            internal float GetRemainingTime() => remaining(instance);
-
             internal void Schedule(bool insideEnter)
             {
                 if (pending != null || TryGetActiveClaim(instance.master, out Claim _))
                     return;
 
-                float delay = GetRemainingTime();
+                float delay = remaining(instance);
                 if (float.IsNaN(delay) || float.IsInfinity(delay) || delay < 0f)
                     delay = 0f;
 

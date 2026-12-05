@@ -7,12 +7,13 @@ namespace OniSuperGeotuner
     public sealed class SuperTunerConfig : IBuildingConfig
     {
         public const string ID = "OniSuperGeotuner";
+        private const string StationAnimation = "oni_super_geotuner_kanim";
         private const string PrefabStrings = "STRINGS.BUILDINGS.PREFABS.ONISUPERGEOTUNER.";
 
         public override BuildingDef CreateBuildingDef()
         {
             var definition = BuildingTemplates.CreateBuildingDef(
-                ID, 4, 3, "geoTuner_kanim", 30, 120f,
+                ID, 4, 3, StationAnimation, 30, 120f,
                 new[] { 400f, 100f }, new[] { nameof(SimHashes.Steel), nameof(SimHashes.Diamond) },
                 2400f, BuildLocationRule.OnFloor, BUILDINGS.DECOR.NONE, NOISE_POLLUTION.NONE);
             definition.Floodable = true;
@@ -51,6 +52,7 @@ namespace OniSuperGeotuner
 
             building.AddOrGet<GeoTunerWorkable>();
             building.AddOrGet<SuperTuner>();
+            building.AddOrGet<SuperTunerTargetDisplay>();
             building.AddOrGet<SuperTunerTargetButton>();
             building.AddOrGet<SuperTunerModeButton>();
             building.AddOrGet<SuperTunerActivationButton>();

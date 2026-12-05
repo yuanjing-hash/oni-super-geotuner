@@ -10,41 +10,61 @@ namespace OniSuperGeotuner
 {
     internal static partial class SuperTuningRuntime
     {
+        private static Func<Geyser, float> nativePreDuration;
+
+        private enum SavedPhase
+        {
+            Dormant,
+            Idle,
+            PreErupt,
+            Erupt
+        }
+
         private static StateMachine.BaseState GetStateForSave(StateMachine.Instance instance)
         {
             StateMachine.BaseState current = instance.GetCurrentState();
             if (!(instance is GeyserInstance geyserState) ||
-                !EruptionTimers.TryGetValue(geyserState, out EruptionTimer timer) ||
+                !EruptionTimers.TryGetValue(geyserState, out EruptionTimer _) ||
                 !TryGetActiveClaim(geyserState.master, out Claim claim))
                 return current;
 
             Geyser geyser = claim.Target;
             Geyser.States states = geyserState.sm;
+            var configuration = geyser.configuration;
             float active = geyser.RemainingActiveTime();
-            if (timer.GetRemainingTime() > 0f)
+            bool activeSeason = active > 0f;
+            float seasonElapsed = activeSeason ? configuration.GetYearOnDuration() - active :
+                configuration.GetYearOffDuration() - geyser.RemainingDormantTime();
+            float nonErupt = geyser.RemainingNonEruptTime();
+            float preErupt = geyser.RemainingEruptPreTime();
+            float? elapsedEruption = nonErupt == 0f
+                ? (float?)(configuration.GetOnDuration() - geyser.RemainingEruptTime())
+                : null;
+            float? elapsedPreEruption = preErupt > 0f ? (float?)(nativePreDuration(geyser) - preErupt) : null;
+            switch (ResolveSavedPhase(activeSeason, seasonElapsed, configuration.GetIterationLength() - nonErupt,
+                elapsedEruption, elapsedPreEruption))
             {
-                // Match AlterTime's season boundary rule: a native burst belongs to
-                // the season it started in, even if it crosses into the next one.
-                var configuration = geyser.configuration;
-                float eruptionElapsed = configuration.GetOnDuration() - geyser.RemainingEruptTime();
-                float seasonElapsed = active > 0f
-                    ? configuration.GetYearOnDuration() - active
-                    : configuration.GetYearOffDuration() - geyser.RemainingDormantTime();
-                if ((active > 0f && seasonElapsed >= eruptionElapsed) ||
-                    (active == 0f && seasonElapsed < eruptionElapsed))
-                    return current;
-                return states.dormant;
+                case SavedPhase.Dormant: return states.dormant;
+                case SavedPhase.PreErupt: return states.pre_erupt;
+                // Preserve either of the native erupting/overpressure leaves when the native calendar is erupting.
+                case SavedPhase.Erupt: return current;
+                default: return states.idle;
             }
+        }
 
-            // Write one of the existing native wait phases. A powered station will
-            // reacquire its saved target on spawn and enter the real eruption phase.
-            if (geyser.ShouldGoDormant())
-                return states.dormant;
-            if (geyser.RemainingEruptPreTime() > 0f)
-                return states.pre_erupt;
-            if (geyser.RemainingEruptPostTime() > 0f)
-                return states.post_erupt;
-            return states.idle;
+        // Mirror the comparison in Geyser.AlterTime without changing its live state.
+        // At the exact dormant boundary the pre-eruption comparator is strict, unlike the other phases.
+        private static SavedPhase ResolveSavedPhase(bool activeSeason, float seasonElapsed, float nonEruptionElapsed,
+            float? eruptionElapsed, float? preEruptionElapsed)
+        {
+            if (eruptionElapsed.HasValue)
+                return (activeSeason ? seasonElapsed < eruptionElapsed.Value : seasonElapsed >= eruptionElapsed.Value)
+                    ? SavedPhase.Dormant : SavedPhase.Erupt;
+            if (preEruptionElapsed.HasValue)
+                return (activeSeason ? seasonElapsed < preEruptionElapsed.Value : seasonElapsed > preEruptionElapsed.Value)
+                    ? SavedPhase.Dormant : SavedPhase.PreErupt;
+            return (activeSeason ? seasonElapsed < nonEruptionElapsed : seasonElapsed >= nonEruptionElapsed)
+                ? SavedPhase.Dormant : SavedPhase.Idle;
         }
 
         [HarmonyPatch]
@@ -84,9 +104,11 @@ namespace OniSuperGeotuner
                         return Unsupported(code);
                     match = index;
                 }
-                if (match < 0)
+                MethodInfo preDuration = AccessTools.DeclaredMethod(typeof(Geyser), "PreDuration", Type.EmptyTypes);
+                if (match < 0 || preDuration == null || preDuration.ReturnType != typeof(float))
                     return Unsupported(code);
 
+                nativePreDuration = (Func<Geyser, float>)preDuration.CreateDelegate(typeof(Func<Geyser, float>));
                 code[match].opcode = OpCodes.Call;
                 code[match].operand = AccessTools.DeclaredMethod(typeof(SuperTuningRuntime), nameof(GetStateForSave));
                 saveHookInstalled = true;

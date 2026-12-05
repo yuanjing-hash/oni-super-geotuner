@@ -113,6 +113,156 @@ foreach ($type in @([Overheatable+StatesInstance], [Geyser+StatesInstance])) {
 }
 Write-Output 'PASS: native serialization writes the same state for ordinary geysers and other state machines.'
 
+$phaseType = [Geyser].GetNestedType('Phase', [Reflection.BindingFlags]'Public, NonPublic')
+$prePhase = [Enum]::Parse($phaseType, 'Pre')
+$eruptPhase = [Enum]::Parse($phaseType, 'On')
+$offPhase = [Enum]::Parse($phaseType, 'Off')
+$nativeGeyser = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([Geyser])
+$resolve = $runtime.GetMethod('ResolveSavedPhase', $methodFlags)
+function Verify-SavedCalendar([double]$time, [float]$activeLength, [float]$yearLength, [string]$expected) {
+    $dormantLength = $yearLength - $activeLength
+    $activeTime = $nativeGeyser.RemainingPhaseTimeFrom2($activeLength, $dormantLength, $time, $eruptPhase)
+    $dormantTime = $nativeGeyser.RemainingPhaseTimeFrom2($activeLength, $dormantLength, $time, $offPhase)
+    $seasonElapsed = if ($activeTime -gt 0) { $activeLength - $activeTime } else { $dormantLength - $dormantTime }
+    $remainingPre = $nativeGeyser.RemainingPhaseTimeFrom4([float]20, [float]4, [float]68, [float]8, $time, $prePhase)
+    $preElapsed = if ($remainingPre -gt 0) { [float](8 - $remainingPre) } else { $null }
+    $nonErupt = $nativeGeyser.RemainingPhaseTimeFrom2([float]20, [float]80, $time, $offPhase)
+    $eruptElapsed = if ($nonErupt -eq 0) {
+        [float](20 - $nativeGeyser.RemainingPhaseTimeFrom2([float]20, [float]80, $time, $eruptPhase))
+    } else { $null }
+    $actual = $resolve.Invoke($null, @(($activeTime -gt 0), [float]$seasonElapsed, [float](100 - $nonErupt), $eruptElapsed, $preElapsed))
+    if ($actual.ToString() -ne $expected) {
+        throw "Calendar at time $time with active length $activeLength and year length $yearLength selected $actual, expected $expected."
+    }
+}
+
+# Cross the season in each direction during a pre-eruption, including the native tie rule.
+Verify-SavedCalendar 15095 15094 24000 'PreErupt'
+Verify-SavedCalendar 15095 15092 24000 'PreErupt'
+Verify-SavedCalendar 15095 15091 24000 'Dormant'
+Verify-SavedCalendar 24095 15094 24094 'Dormant'
+Verify-SavedCalendar 24095 15094 24092 'PreErupt'
+# Repeat for a native eruption, whose dormant-side tie rule differs from pre-eruption.
+Verify-SavedCalendar 15105 15104 24000 'Erupt'
+Verify-SavedCalendar 15105 15100 24000 'Dormant'
+Verify-SavedCalendar 24105 15094 24104 'Dormant'
+Verify-SavedCalendar 24105 15094 24100 'Erupt'
+Verify-SavedCalendar 15050 15094 24000 'Idle'
+Write-Output 'PASS: native calendar save phase agrees with season-boundary rules in both directions.'
+
+# Real game object identities with managed-only fake liveness let us exercise the registry
+# without a colony or an emitter. Never call a Unity native method on these fixture objects.
+$pointerField = [UnityEngine.Object].GetField('m_CachedPtr', $stateFlags)
+$pointerSetter = [Reflection.Emit.DynamicMethod]::new(
+    'SetFixtureUnityPtr', [void], [type[]]@([UnityEngine.Object], [IntPtr]), $true)
+$il = $pointerSetter.GetILGenerator()
+$il.Emit([Reflection.Emit.OpCodes]::Ldarg_0)
+$il.Emit([Reflection.Emit.OpCodes]::Ldarg_1)
+$il.Emit([Reflection.Emit.OpCodes]::Stfld, $pointerField)
+$il.Emit([Reflection.Emit.OpCodes]::Ret)
+function New-FixtureObject([Type]$type) {
+    $object = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject($type)
+    $pointerSetter.Invoke($null, @($object, [IntPtr]1)) | Out-Null
+    return $object
+}
+
+$tuner = $assembly.GetType('OniSuperGeotuner.SuperTuner', $true)
+$modeType = $assembly.GetType('OniSuperGeotuner.SuperTuneMode', $true)
+$steady = [Enum]::Parse($modeType, 'Steady')
+$overdrive = [Enum]::Parse($modeType, 'Overdrive')
+$refresh = $runtime.GetMethod('Refresh', $methodFlags)
+$isBound = $runtime.GetMethod('IsBoundTo', $methodFlags)
+$release = $runtime.GetMethod('Release', $methodFlags)
+$suspend = $runtime.GetMethod('Suspend', $methodFlags)
+$reserve = $runtime.GetMethod('TryReserve', $methodFlags)
+$getSavedId = $runtime.GetMethod('GetSavedTargetId', $methodFlags)
+$stageSpawn = $runtime.GetMethod('RegisterSpawnBinding', $methodFlags)
+$discardSpawn = $runtime.GetMethod('DiscardSpawnBinding', $methodFlags)
+$cleanup = $runtime.GetNestedType('GeyserCleanupPatch', $typeFlags).GetMethod('Prefix', $methodFlags)
+# The actual game sets this when it initializes the patched state machine.
+$runtime.GetField('eruptionHookInstalled', $methodFlags).SetValue($null, $true)
+$first = New-FixtureObject $tuner
+$second = New-FixtureObject $tuner
+$sourceA = New-FixtureObject ([Geyser])
+$sourceB = New-FixtureObject ([Geyser])
+
+$buildingSpawn = $read.Invoke($null, @($tuner.GetMethod('OnSpawn', $stateFlags), $null))
+$spawnCalls = @($buildingSpawn | Where-Object { $_.operand -is [Reflection.MethodInfo] } | ForEach-Object { $_.operand.Name })
+if ($spawnCalls -notcontains 'GetSavedTargetId' -or $spawnCalls -notcontains 'RegisterSpawnBinding' -or
+    $spawnCalls -contains 'GetId' -or $spawnCalls -contains 'get_Target' -or $spawnCalls -contains 'UpdateActivation') {
+    throw 'Station spawn must reserve by its native saved ID before any target resolution or activation.'
+}
+$refreshCalls = @($read.Invoke($null, @($refresh, $null)) | Where-Object { $_.operand -is [Reflection.MethodInfo] } |
+    ForEach-Object { $_.operand.Name })
+if ($refreshCalls -notcontains 'GetSpawnTargetId' -or $refreshCalls -notcontains 'TryReserve') {
+    throw 'Runtime reservations must pass the native saved ID to the reservation gate.'
+}
+
+# The native saved reference has an ID before any target object has been registered.
+$unresolved = [Ref[Geyser]]::new()
+$rawId = $unresolved.GetType().GetField('id', $stateFlags)
+$rawId.SetValue($unresolved, 101)
+$savedId = $getSavedId.Invoke($null, @($unresolved))
+if ($savedId -ne 101 -or $rawId.GetValue($unresolved) -ne 101) {
+    throw 'Reading a saved target must preserve an unresolved native ID.'
+}
+# Station one loaded a saved binding, but neither station has simulated a frame yet.
+$stageSpawn.Invoke($null, @($first, $savedId)) | Out-Null
+$stageSpawn.Invoke($null, @($second, 101)) | Out-Null
+if ($reserve.Invoke($null, @($second, $sourceA, 101, $null)) -or
+    !$reserve.Invoke($null, @($first, $sourceA, 101, $null))) {
+    throw 'A paused manual selection or duplicate restored ID overrode the saved binding.'
+}
+$discardSpawn.Invoke($null, @($first, 101)) | Out-Null
+if ($reserve.Invoke($null, @($second, $sourceA, 101, $null))) {
+    throw 'Reconciling a saved ID must leave the existing real target reservation in place.'
+}
+$release.Invoke($null, @($first)) | Out-Null
+if (!$reserve.Invoke($null, @($second, $sourceA, 101, $null))) {
+    throw 'A consumed saved ID must not leave a lock after its real reservation is released.'
+}
+$release.Invoke($null, @($second)) | Out-Null
+$stageSpawn.Invoke($null, @($first, 102)) | Out-Null
+$discardSpawn.Invoke($null, @($second, 102)) | Out-Null
+if ($reserve.Invoke($null, @($second, $sourceB, 102, $null))) {
+    throw 'Only the owning station may discard a pending saved reservation.'
+}
+$discardSpawn.Invoke($null, @($first, 102)) | Out-Null
+if (!$reserve.Invoke($null, @($second, $sourceB, 102, $null))) {
+    throw 'Dropping an unreconciled or missing-target binding must release the pending saved ID.'
+}
+$release.Invoke($null, @($second)) | Out-Null
+Write-Output 'PASS: loading while paused reserves saved target IDs before the first simulation tick and releases them on reconciliation or cleanup.'
+
+if (!$refresh.Invoke($null, @($first, $sourceA, $steady, $false)) -or
+    $refresh.Invoke($null, @($second, $sourceA, $overdrive, $false))) {
+    throw 'An unpaid target must be reserved by only one station.'
+}
+$suspend.Invoke($null, @($first)) | Out-Null
+if (!$refresh.Invoke($null, @($first, $sourceA, $overdrive, $false)) -or
+    $refresh.Invoke($null, @($second, $sourceA, $steady, $false)) -or
+    !$isBound.Invoke($null, @($first, $sourceA))) {
+    throw 'A mode change or power interruption lost an exclusive reservation.'
+}
+if (!$refresh.Invoke($null, @($second, $sourceB, $steady, $false)) -or
+    $refresh.Invoke($null, @($second, $sourceA, $steady, $false)) -or
+    !$isBound.Invoke($null, @($second, $sourceB))) {
+    throw 'A failed retarget must preserve the prior station reservation.'
+}
+$release.Invoke($null, @($first)) | Out-Null
+if (!$refresh.Invoke($null, @($second, $sourceA, $steady, $false)) -or
+    $isBound.Invoke($null, @($second, $sourceB)) -or
+    !$refresh.Invoke($null, @($first, $sourceB, $steady, $false))) {
+    throw 'A release and successful retarget must both make old targets available again.'
+}
+$cleanup.Invoke($null, @($sourceA)) | Out-Null
+$replacement = New-FixtureObject ([Geyser])
+if ($isBound.Invoke($null, @($second, $sourceA)) -or $isBound.Invoke($null, @($second, $replacement)) -or
+    !$refresh.Invoke($null, @($first, $replacement, $steady, $false))) {
+    throw 'The removal of a geyser must clear its ownership and leave a new entity independently available.'
+}
+Write-Output 'PASS: exclusive reservation, mode/power pause, duplicate claims, atomic retarget, explicit release, and replacement identity.'
+
 if ($CustomizeGeyserHelper) {
     $companion = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $CustomizeGeyserHelper).Path)
     $otherTimerPatch = $companion.GetType('CustomizeGeyserPortable.GeyserDormancySchedule', $true).
