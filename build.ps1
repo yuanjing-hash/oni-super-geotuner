@@ -63,16 +63,22 @@ $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter 
     "/out:$dll" @references @sources
 if ($LASTEXITCODE -ne 0) { throw 'Super Geotuner compilation failed.' }
 $runtimeFiles = @('OniSuperGeotuner.dll', 'mod.yaml', 'mod_info.yaml') + $animPaths
-foreach ($name in $runtimeFiles | Where-Object { $_ -like '*.yaml' }) {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $runtime
+$textPaths = @{
+    'mod.yaml' = "$runtimePath/mod.yaml"
+    'mod_info.yaml' = "$runtimePath/mod_info.yaml"
+    'docs/install.txt' = '使用说明.txt'
+}
+$utf8 = [Text.UTF8Encoding]::new($false, $true)
+foreach ($source in $textPaths.Keys) {
+    $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $source), $utf8)
+    # Keep packaged text identical between a Git archive and a Windows checkout.
+    [IO.File]::WriteAllText((Join-Path $copy $textPaths[$source]), ($text -replace '\r\n', "`n"), $utf8)
 }
 $runtimeAnimDirectory = Join-Path $runtime $animDirectory
 New-Item -ItemType Directory -Force -Path $runtimeAnimDirectory | Out-Null
 foreach ($path in $animPaths) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $path) -Destination $runtimeAnimDirectory
 }
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs/install.txt') -Destination (Join-Path $copy '使用说明.txt')
-
 $archive = Join-Path $output "oni-super-geotuner-v$version.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($copy, $archive)

@@ -15,4 +15,6 @@ python -X utf8 art/build_station.py verify
 
 Verification requires only standard-library Python. It reads the authored PNG and binaries, checks atlas references, motion, exact frame rates, clip lengths, culling bounds, and the recorded hashes. Build writes editable SCML, extracted sprites, and a fixed 64 px/cell preview to `art/build/`. Only the final PNG, ANIM, and BILD files in `anim/assets/oni_super_geotuner/` go into the mod package.
 
+Record authoring hashes from the LF-normalized Python files specified by `art/.gitattributes`. Validate a fresh Git export before shipping a package.
+
 The station uses an independently drawn silhouette and original motion. The worker animation remains a game reference. Confirm the hand contact, visual state transitions, and mounting alignment in the game before treating the model as live-verified.

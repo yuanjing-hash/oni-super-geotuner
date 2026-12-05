@@ -2,7 +2,7 @@
   "source_sha256": "4d357d5c717c91eb311a470f2fc8914aa5ca89c0d42151955b45cb1205275bcc",
   "authoring": {
     "build_station.py": "7acd6ca8194e391417ebccd8c0fcbccae5c45ec4cae13e7e740c9f3b0bd9163c",
-    "kanim.py": "0092c64b690be89b5c5f54be827a6a6125d80f4f04625895ee3d86219f9d955e"
+    "kanim.py": "8eae1f533a8a2ff3365f3b2f9f56aca1d7e23cdf6ea31e5cedc9e956e2c73130"
   },
   "runtime": {
     "oni_super_geotuner.png": "129481be864495207ba92d250784e89c237f713c9b0fc57c189fc4e15ae7a7fe",
