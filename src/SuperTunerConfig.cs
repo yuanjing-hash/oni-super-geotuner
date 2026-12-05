@@ -1,0 +1,83 @@
+using HarmonyLib;
+using TUNING;
+using UnityEngine;
+
+namespace OniSuperGeotuner
+{
+    public sealed class SuperTunerConfig : IBuildingConfig
+    {
+        public const string ID = "OniSuperGeotuner";
+        private const string PrefabStrings = "STRINGS.BUILDINGS.PREFABS.ONISUPERGEOTUNER.";
+
+        public override BuildingDef CreateBuildingDef()
+        {
+            var definition = BuildingTemplates.CreateBuildingDef(
+                ID, 4, 3, "geoTuner_kanim", 30, 120f,
+                new[] { 400f, 100f }, new[] { nameof(SimHashes.Steel), nameof(SimHashes.Diamond) },
+                2400f, BuildLocationRule.OnFloor, BUILDINGS.DECOR.NONE, NOISE_POLLUTION.NONE);
+            definition.Floodable = true;
+            definition.Entombable = true;
+            definition.Overheatable = false;
+            definition.RequiresPowerInput = true;
+            definition.PowerInputOffset = new CellOffset(1, 0);
+            definition.EnergyConsumptionWhenActive = 1200f;
+            definition.SelfHeatKilowattsWhenActive = 4f;
+            definition.ViewMode = OverlayModes.Power.ID;
+            definition.AudioCategory = "Metal";
+            definition.PermittedRotations = PermittedRotations.FlipH;
+            definition.RequiredSkillPerkID = Db.Get().SkillPerks.AllowGeyserTuning.Id;
+            return definition;
+        }
+
+        public override void ConfigureBuildingTemplate(GameObject building, Tag prefabTag)
+        {
+        }
+
+        public override void DoPostConfigureComplete(GameObject building)
+        {
+            var storage = building.AddOrGet<Storage>();
+            storage.capacityKg = 0f;
+            storage.showInUI = true;
+            storage.allowUIItemRemoval = true;
+            storage.SetDefaultStoredItemModifiers(Storage.StandardSealedStorage);
+
+            var delivery = building.AddOrGet<ManualDeliveryKG>();
+            delivery.capacity = 0f;
+            delivery.refillMass = 0f;
+            delivery.MinimumMass = 0f;
+            delivery.operationalRequirement = Operational.State.None;
+            delivery.choreTypeIDHash = Db.Get().ChoreTypes.ResearchFetch.IdHash;
+            delivery.SetStorage(storage);
+
+            building.AddOrGet<GeoTunerWorkable>();
+            building.AddOrGet<SuperTuner>();
+            building.AddOrGet<SuperTunerTargetButton>();
+            building.AddOrGet<SuperTunerModeButton>();
+            building.AddOrGet<SuperTunerActivationButton>();
+        }
+
+        [HarmonyPatch(typeof(GeneratedBuildings), nameof(GeneratedBuildings.LoadGeneratedBuildings))]
+        private static class PlanMenuPatch
+        {
+            private static void Prefix()
+            {
+                Strings.Add(PrefabStrings + "NAME", "超级调谐仪");
+                Strings.Add(PrefabStrings + "DESC", "交付一次性调谐材料后，由具备实地研究技能的复制人到设备旁完成实验，为同一星球上的一座已分析间歇泉提供持续调谐。");
+                Strings.Add(PrefabStrings + "EFFECT", "稳流以两倍长期平均产量持续喷发。超载以原喷发流量的 125% 持续喷发。调谐运行时需要供电。");
+
+                ModUtil.AddBuildingToPlanScreen("Equipment", ID, "research", GeoTunerConfig.ID, ModUtil.BuildingOrdering.After);
+            }
+        }
+
+        [HarmonyPatch(typeof(Database.Techs), "Load")]
+        private static class ResearchPatch
+        {
+            private static void Postfix(Database.Techs __instance)
+            {
+                var tech = __instance.TryGetTechForTechItem(GeoTunerConfig.ID);
+                if (tech != null && !tech.unlockedItemIDs.Contains(ID))
+                    tech.AddUnlockedItemIDs(new[] { ID });
+            }
+        }
+    }
+}
