@@ -7,8 +7,15 @@ namespace OniSuperGeotuner
     public sealed class SuperTunerConfig : IBuildingConfig
     {
         public const string ID = "OniSuperGeotuner";
+        internal const float StandardWatts = 1200f;
+        internal const float OverdriveWatts = 2400f;
         private const string StationAnimation = "oni_super_geotuner_kanim";
         private const string PrefabStrings = "STRINGS.BUILDINGS.PREFABS.ONISUPERGEOTUNER.";
+
+        internal static float GetPowerRating(SuperTuneMode mode, bool commissioned)
+        {
+            return commissioned && mode == SuperTuneMode.Overdrive ? OverdriveWatts : StandardWatts;
+        }
 
         public override BuildingDef CreateBuildingDef()
         {
@@ -21,7 +28,7 @@ namespace OniSuperGeotuner
             definition.Overheatable = false;
             definition.RequiresPowerInput = true;
             definition.PowerInputOffset = new CellOffset(1, 0);
-            definition.EnergyConsumptionWhenActive = 1200f;
+            definition.EnergyConsumptionWhenActive = StandardWatts;
             definition.SelfHeatKilowattsWhenActive = 4f;
             definition.ViewMode = OverlayModes.Power.ID;
             definition.AudioCategory = "Metal";

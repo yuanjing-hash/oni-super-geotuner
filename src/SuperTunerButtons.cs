@@ -32,7 +32,9 @@ namespace OniSuperGeotuner
     {
         public override string SidescreenButtonText => "模式 · " + Tuner.ModeName;
         public override string SidescreenButtonTooltip =>
-            "稳流以两倍长期平均产量喷发。超载以原喷发流量的 125% 喷发。\n" + Tuner.DescribeProjectedFlow();
+            $"稳流以两倍长期平均产量喷发，运行功耗 {SuperTunerConfig.StandardWatts / 1000f:0.0} 千瓦。\n" +
+            $"超载以原喷发流量的 125% 喷发，运行功耗 {SuperTunerConfig.OverdriveWatts / 1000f:0.0} 千瓦。\n" +
+            $"调谐研究的运行功耗为 {SuperTunerConfig.StandardWatts / 1000f:0.0} 千瓦。\n" + Tuner.DescribeProjectedFlow();
         public override bool SidescreenButtonInteractable() => true;
         public override void OnSidescreenButtonPressed() => Tuner.ChangeMode();
         public override int ButtonSideScreenSortOrder() => 20;

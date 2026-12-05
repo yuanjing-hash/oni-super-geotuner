@@ -21,6 +21,7 @@ namespace OniSuperGeotuner
         [MyCmpReq] private Storage storage = null;
         [MyCmpReq] private ManualDeliveryKG delivery = null;
         [MyCmpReq] private Operational operational = null;
+        [MyCmpReq] private EnergyConsumer consumer = null;
         [MyCmpReq] private KSelectable selectable = null;
         [MyCmpReq] private KBatchedAnimController animationController = null;
         [MyCmpReq] private GeoTunerWorkable researchWorkable = null;
@@ -28,6 +29,7 @@ namespace OniSuperGeotuner
 
         private static readonly StatusItem BuildingStatus = CreateStatusItem();
 
+        private GeyserTuningStatus targetStatus;
         private Geyser trackedTarget;
         private Geyser researchTarget;
         private Chore researchChore;
@@ -95,12 +97,14 @@ namespace OniSuperGeotuner
         protected override void OnSpawn()
         {
             base.OnSpawn();
+            targetStatus = new GeyserTuningStatus(this);
             if (!BindingNeedsRelease)
             {
                 spawnBindingId = SuperTuningRuntime.GetSavedTargetId(target);
                 hasTargetReference = spawnBindingId >= 0;
                 SuperTuningRuntime.RegisterSpawnBinding(this, spawnBindingId);
             }
+            UpdatePowerRating(activated && hasTargetReference && SuperTuningRuntime.IsAvailable);
             delivery.Pause(true, DeliveryReason);
             Subscribe((int)GameHashes.OperationalChanged, OnOperationalChanged);
             Subscribe((int)GameHashes.OnStorageChange, OnStorageChanged);
@@ -111,6 +115,7 @@ namespace OniSuperGeotuner
 
         protected override void OnCleanUp()
         {
+            targetStatus?.Clear();
             CancelResearch();
             DiscardSpawnBinding();
             SuperTuningRuntime.Release(this);
@@ -281,8 +286,11 @@ namespace OniSuperGeotuner
             UpdateResearchChore(eligible, pending == Status.ResearchQueued);
             bool researching = researchChore != null && researchWorkable.GetWorker() != null;
             bool emitting = ready && ownsTarget && SuperTuningRuntime.IsEmitting(this, eligible);
+            bool commissioned = activated && ownsTarget && !BindingNeedsRelease;
+            UpdatePowerRating(commissioned);
             operational.SetActive(emitting || researching);
             UpdateAnimation(emitting);
+            targetStatus.Update(commissioned ? eligible : null, mode, operational.IsOperational, emitting);
 
             if (bindingIssue == BindingIssue.Contested)
                 SetStatus(Status.Taken);
@@ -300,6 +308,13 @@ namespace OniSuperGeotuner
                 SetStatus(Status.NoPower);
             else
                 SetStatus(emitting ? Status.Emitting : Status.WaitingToEmit);
+        }
+
+        private void UpdatePowerRating(bool commissioned)
+        {
+            float rating = SuperTunerConfig.GetPowerRating(mode, commissioned);
+            if (consumer.BaseWattageRating != rating)
+                consumer.BaseWattageRating = rating;
         }
 
         private void DiscardSpawnBinding()
@@ -375,6 +390,7 @@ namespace OniSuperGeotuner
             paidMass = receiptMass;
             activated = true;
             // The simulation tick starts emission after the native worker has finished its chore.
+            targetStatus.Update(selected, mode, operational.IsOperational, false);
             RefreshSelectedDetails();
         }
 
@@ -415,6 +431,7 @@ namespace OniSuperGeotuner
                 SuperTuningRuntime.Suspend(this);
                 operational.SetActive(false);
                 UpdateAnimation(false);
+                targetStatus.Update(activated ? PreviewTarget : null, mode, false, false);
             }
         }
 
