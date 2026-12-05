@@ -67,6 +67,7 @@ namespace OniSuperGeotuner
         private Geyser Target => target.Get();
         internal bool Activated => activated;
         internal bool CanSelectTarget => !activated && !BindingNeedsRelease;
+        internal bool CanOpenTargetPicker => !BindingNeedsRelease;
         internal bool CanReleaseBinding => activated || BindingNeedsRelease || hasTargetReference;
         internal bool BindingNeedsRelease => bindingIssue != BindingIssue.None;
         internal Geyser PreviewTarget => !BindingNeedsRelease &&
@@ -80,7 +81,7 @@ namespace OniSuperGeotuner
                 var selected = PreviewTarget;
                 if (BindingNeedsRelease)
                     return bindingIssue == BindingIssue.Contested ? "绑定冲突" : "目标已失效";
-                return selected != null ? STRINGS.UI.StripLinkFormatting(selected.GetProperName()) : "未选择";
+                return selected != null ? GetTargetName(selected) : "未选择";
             }
         }
 
@@ -126,27 +127,57 @@ namespace OniSuperGeotuner
                 RefreshSelectedDetails();
         }
 
-        internal void SelectNextTarget()
+        internal static string GetTargetName(Geyser geyser)
+        {
+            return STRINGS.UI.StripLinkFormatting(geyser.GetProperName());
+        }
+
+        internal void GetTargetChoices(List<Geyser> choices)
         {
             // Reconcile this station while paused. Other stations' saved targets are already reserved by ID.
             UpdateActivation();
+            choices.Clear();
             if (!CanSelectTarget)
+            {
+                var selected = PreviewTarget;
+                if (selected != null)
+                    choices.Add(selected);
                 return;
+            }
 
             int world = ClusterUtil.GetMyWorldId(gameObject);
-            var candidates = new List<Geyser>();
             foreach (var geyser in Components.Geysers.GetItems(world))
             {
                 if (IsEligible(geyser, world) &&
                     !SuperTuningRuntime.IsOwnedByAnother(this, geyser) &&
                     ActivationMaterials.TryGet(geyser, out _, out _))
-                    candidates.Add(geyser);
+                    choices.Add(geyser);
             }
 
-            candidates.Sort((left, right) => Grid.PosToCell(left).CompareTo(Grid.PosToCell(right)));
-            int selectedIndex = candidates.IndexOf(PreviewTarget);
-            int next = selectedIndex + 1;
-            SetTarget(next < candidates.Count ? candidates[next] : null);
+            choices.Sort((left, right) => Grid.PosToCell(left).CompareTo(Grid.PosToCell(right)));
+        }
+
+        internal bool TrySelectTarget(Geyser next)
+        {
+            if (next == null)
+                return false;
+
+            UpdateActivation();
+            if (ReferenceEquals(next, PreviewTarget))
+                return true;
+
+            if (!SetTarget(next))
+                return false;
+
+            RefreshSelectedDetails();
+            return true;
+        }
+
+        internal bool CanLocateTarget(Geyser geyser)
+        {
+            var cluster = ClusterManager.Instance;
+            return cluster != null && ReferenceEquals(geyser, PreviewTarget) &&
+                cluster.activeWorldId == ClusterUtil.GetMyWorldId(gameObject) && IsEligible(geyser, cluster.activeWorldId);
         }
 
         internal void ChangeMode()
@@ -174,19 +205,19 @@ namespace OniSuperGeotuner
             return paidMaterial.IsValid ? $"已一次性交付 {paidMass:0.##} 千克{GetMaterialName(paidMaterial)}。" : string.Empty;
         }
 
-        private void SetTarget(Geyser next)
+        private bool SetTarget(Geyser next)
         {
             if (next != null)
             {
                 if (!CanSelectTarget || !IsEligible(next, ClusterUtil.GetMyWorldId(gameObject)) ||
                     !ActivationMaterials.TryGet(next, out _, out _) ||
                     !SuperTuningRuntime.Refresh(this, next, mode, false))
-                    return;
+                    return false;
             }
             else
             {
                 if (!CanReleaseBinding)
-                    return;
+                    return false;
                 SuperTuningRuntime.Release(this);
             }
 
@@ -203,6 +234,7 @@ namespace OniSuperGeotuner
                 targetDisplay.RefreshSelection();
             if (next == null)
                 ReturnUnneededMaterials();
+            return true;
         }
 
         private static bool IsEligible(Geyser geyser, int world)

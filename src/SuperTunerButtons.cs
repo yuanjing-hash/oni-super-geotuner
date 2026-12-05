@@ -20,11 +20,11 @@ namespace OniSuperGeotuner
     public sealed class SuperTunerTargetButton : SuperTunerButton
     {
         public override string SidescreenButtonText => "目标 · " + Tuner.TargetName;
-        public override string SidescreenButtonTooltip => !Tuner.CanSelectTarget
+        public override string SidescreenButtonTooltip => !Tuner.CanOpenTargetPicker
             ? "先解除当前绑定，再选择另一座间歇泉。"
-            : "按地图位置依次切换同一星球上可用的已分析间歇泉。切换过最后一座可清除目标。";
-        public override bool SidescreenButtonInteractable() => Tuner.CanSelectTarget;
-        public override void OnSidescreenButtonPressed() => Tuner.SelectNextTarget();
+            : "打开间歇泉列表。双击目标可定位。";
+        public override bool SidescreenButtonInteractable() => Tuner.CanOpenTargetPicker;
+        public override void OnSidescreenButtonPressed() => SuperTunerTargetPicker.Toggle(Tuner);
         public override int ButtonSideScreenSortOrder() => 10;
     }
 

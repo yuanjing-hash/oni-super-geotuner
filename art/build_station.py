@@ -42,6 +42,7 @@ REGIONS = {
     "cyan": (1170, 403, 1460, 579),
     "sheen": (1170, 590, 1460, 820),
 }
+ICON_PIXELS = 192
 LAYERS = (("body", "body"), ("console", "amber"), ("coil", "cyan"), ("lens", "sheen"))
 
 
@@ -75,6 +76,10 @@ def extract(folder: Path, pillow_dir: Path) -> tuple[dict, tuple[int, int, int, 
         parts[name].save(folder / f"{name}_0.png")
         if name == "body":
             body_bounds = bounds
+    # The game's menu extracts frame zero of the BILD symbol named ui.
+    parts["ui"] = parts["body"].copy()
+    parts["ui"].thumbnail((ICON_PIXELS, ICON_PIXELS), Image.Resampling.LANCZOS)
+    parts["ui"].save(folder / "ui_0.png")
     return parts, body_bounds
 
 
@@ -101,7 +106,7 @@ def write_scml(folder: Path, parts: dict, body_bounds: tuple[int, int, int, int]
     for name, sprite in parts.items():
         ET.SubElement(source_folder, "file", id=str(ids[name]), name=f"{name}_0.png",
                       width=str(sprite.width), height=str(sprite.height), pivot_x="0.5",
-                      pivot_y="0" if name == "body" else "0.5")
+                      pivot_y="0" if name in ("body", "ui") else "0.5")
     entity = ET.SubElement(root, "entity", id="0", name=KEY)
     left, top, right, bottom = body_bounds
     # 100 SCML pixels per world cell. Preserve the authored aspect ratio.
@@ -122,7 +127,9 @@ def write_scml(folder: Path, parts: dict, body_bounds: tuple[int, int, int, int]
                                   length=str(count * INTERVAL_MS), interval=str(INTERVAL_MS),
                                   looping=str(loop).lower())
         mainline = ET.SubElement(animation, "mainline")
-        active_layers = LAYERS[:1] if name in ("off", "ui", "place") else LAYERS
+        active_layers = LAYERS[:1] if name in ("off", "place") else LAYERS
+        if name == "ui":
+            active_layers = (("ui", "ui"),)
         timelines = [
             ET.SubElement(animation, "timeline", id=str(i), name=f"{layer}_0", object_type="sprite")
             for i, (layer, _) in enumerate(active_layers)
@@ -140,11 +147,15 @@ def write_scml(folder: Path, parts: dict, body_bounds: tuple[int, int, int, int]
             )
             for index, (_, sprite) in enumerate(active_layers):
                 x, y, factor, angle, opacity = transforms[index]
+                scale_x = scale_y = factor
+                if sprite == "ui":
+                    scale_x *= parts["body"].width / parts["ui"].width
+                    scale_y *= parts["body"].height / parts["ui"].height
                 ET.SubElement(key, "object_ref", id=str(index), timeline=str(index),
                               key=str(frame), z_index=str(index), a=f"{opacity:.6f}")
                 timeline_key = ET.SubElement(timelines[index], "key", id=str(frame), time=time, spin="1")
                 ET.SubElement(timeline_key, "object", folder="0", file=str(ids[sprite]),
-                              x=f"{x:.8f}", y=f"{y:.8f}", scale_x=f"{factor:.8f}", scale_y=f"{factor:.8f}",
+                              x=f"{x:.8f}", y=f"{y:.8f}", scale_x=f"{scale_x:.8f}", scale_y=f"{scale_y:.8f}",
                               angle=str(angle))
     ET.indent(root, space="  ")
     scml = folder / f"{KEY}.scml"
@@ -187,10 +198,10 @@ def validate_assets(folder: Path) -> dict:
     atlas_width, atlas_height = struct.unpack_from(">II", atlas_header, 16)
     build = read_build(folder / ASSET_FILES[1])
     anim = read_anim(folder / ASSET_FILES[2])
-    symbols = {symbol["name"] for symbol in build["symbols"].values()}
-    if build["name"] != KEY or symbols != set(REGIONS) or build["frame_count"] != len(REGIONS):
+    symbols = {symbol["name"]: symbol for symbol in build["symbols"].values()}
+    if build["name"] != KEY or symbols.keys() != set(REGIONS) | {"ui"} or build["frame_count"] != len(symbols):
         raise ValueError("Unexpected station build identity or symbols")
-    for symbol in build["symbols"].values():
+    for symbol in symbols.values():
         if len(symbol["frames"]) != 1:
             raise ValueError("Expected one atlas sprite per station part")
         part = symbol["frames"][0]
@@ -202,11 +213,16 @@ def validate_assets(folder: Path) -> dict:
             raise ValueError("Invalid station sprite extent")
         if abs((x2 - x1) * atlas_width - width / 2) > 0.1 or abs((y2 - y1) * atlas_height - height / 2) > 0.1:
             raise ValueError("Station sprite UVs disagree with its geometry")
+    icon = symbols["ui"]["frames"][0]
+    icon_pixels = [round(size / 2) for size in icon["size"]]
+    if icon["index"] != 0 or max(icon_pixels) != ICON_PIXELS or min(icon_pixels) <= 0:
+        raise ValueError("Station build-menu icon must be available as ui frame zero")
     if set(anim["clips"]) != set(CLIPS):
         raise ValueError("Unexpected station clip names")
     element_count = 0
     footprint = None
     for name, clip in anim["clips"].items():
+        main_symbol = "ui" if name == "ui" else "body"
         if clip["rate"] != FPS or len(clip["frames"]) != CLIPS[name]:
             raise ValueError(f"Unexpected timing for station clip {name}")
         for frame in clip["frames"]:
@@ -217,8 +233,8 @@ def validate_assets(folder: Path) -> dict:
                    or not all(0 <= value <= 1 for value in part["color"])
                    for part in frame["elements"]):
                 raise ValueError(f"Invalid sprite transform in {name}")
-            if sum(build["names"][part["symbol"]] == "body" for part in frame["elements"]) != 1:
-                raise ValueError(f"Station body is missing or duplicated in {name}")
+            if sum(part["symbol"] == symbols[main_symbol]["hash"] for part in frame["elements"]) != 1:
+                raise ValueError(f"Station symbol {main_symbol} is missing or duplicated in {name}")
             left, top, right, bottom = bounds(build, frame)
             cx, cy, width, height = frame["bounds"]
             if any(abs(a - b) > 0.001 for a, b in zip(
@@ -237,7 +253,7 @@ def validate_assets(folder: Path) -> dict:
         frames = anim["clips"][name]["frames"]
         if len({frame["elements"][0]["color"][3] for frame in frames}) < 2:
             raise ValueError(f"Station detail is static in {name}")
-    return {"clips": CLIPS, "fps": FPS, "body_bounds_cells": footprint,
+    return {"clips": CLIPS, "fps": FPS, "body_bounds_cells": footprint, "ui_symbol_pixels": icon_pixels,
             "atlas": [atlas_width, atlas_height]}
 
 

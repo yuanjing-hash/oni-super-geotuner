@@ -1,13 +1,13 @@
 {
   "source_sha256": "4d357d5c717c91eb311a470f2fc8914aa5ca89c0d42151955b45cb1205275bcc",
   "authoring": {
-    "build_station.py": "7acd6ca8194e391417ebccd8c0fcbccae5c45ec4cae13e7e740c9f3b0bd9163c",
+    "build_station.py": "bf049a2bb8026d6847c90ca0302ae55e76bb20bc1f96d30c9db9afc2ee579584",
     "kanim.py": "8eae1f533a8a2ff3365f3b2f9f56aca1d7e23cdf6ea31e5cedc9e956e2c73130"
   },
   "runtime": {
-    "oni_super_geotuner.png": "129481be864495207ba92d250784e89c237f713c9b0fc57c189fc4e15ae7a7fe",
-    "oni_super_geotuner_build.bytes": "0b755309a62d69b5056c641169f029c5d91dd7754467a57a19866f8049ba6b9d",
-    "oni_super_geotuner_anim.bytes": "2ce90039118c40ba888a0f26cb9b073f177c30137c17c97429b82ab6f3b6cbe4"
+    "oni_super_geotuner.png": "33045c483eb0b14ec91266592809bd5e506e4b95f8f6aaccee580189e550955e",
+    "oni_super_geotuner_build.bytes": "bae171298c820ee9dfe6394dec79f25d68e7ce9a99919716ffc8c3320a8f865f",
+    "oni_super_geotuner_anim.bytes": "1d9e516ab5564e7c7754d8ca5a5020701a2fbbaf4a7c8201812f413ecbef287a"
   },
   "clips": {
     "off": 4,
@@ -25,6 +25,10 @@
     -0.16,
     1.946,
     3.05
+  ],
+  "ui_symbol_pixels": [
+    192,
+    164
   ],
   "atlas": [
     2048,

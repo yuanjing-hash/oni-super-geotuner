@@ -67,7 +67,14 @@ namespace OniSuperGeotuner
                 Strings.Add(PrefabStrings + "DESC", "交付一次性调谐材料后，由具备实地研究技能的复制人到设备旁完成实验，为同一星球上的一座已分析间歇泉提供持续调谐。");
                 Strings.Add(PrefabStrings + "EFFECT", "稳流以两倍长期平均产量持续喷发。超载以原喷发流量的 125% 持续喷发。调谐运行时需要供电。");
 
-                ModUtil.AddBuildingToPlanScreen("Equipment", ID, "research", GeoTunerConfig.ID, ModUtil.BuildingOrdering.After);
+                const string category = "Equipment";
+                if (!BUILDINGS.PLANSUBCATEGORYSORTING.TryGetValue(GeoTunerConfig.ID, out string subcategory))
+                    subcategory = "research";
+                BUILDINGS.PLANSUBCATEGORYSORTING[ID] = subcategory;
+
+                var plan = BUILDINGS.PLANORDER.Find(item => item.category == new HashedString(category));
+                if (plan.buildingAndSubcategoryData?.Exists(item => item.Key == ID) != true)
+                    ModUtil.AddBuildingToPlanScreen(category, ID, subcategory, GeoTunerConfig.ID, ModUtil.BuildingOrdering.After);
             }
         }
 

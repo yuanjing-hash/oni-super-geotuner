@@ -2,7 +2,7 @@
 
 The original AI-assisted source sheet is `sources/station_sheet.png`. It contains the steel and copper station body and separate indicator and reflection sprites. `assets.json` records its exact SHA-256, the authoring code hashes, the compiled runtime hashes, and the measured station animation dimensions.
 
-The source retains the whole illustration. The build process extracts the four sprites with padding, fits the body uniformly to the station's floor and horizontal mounting area, then authors the indicator transitions separately. The eight clips run at 30 fps. The 64, 150, and 62 work frames match the game's existing Duplicant motions.
+The source retains the whole illustration. The build process extracts the four sprites with padding, fits the body uniformly to the station's floor and horizontal mounting area, then authors the indicator transitions separately. The build-menu icon uses a 192-pixel rendition of the same original silhouette in frame zero of the `ui` symbol. The eight clips run at 30 fps. The 64, 150, and 62 work frames match the game's existing Duplicant motions.
 
 ## Rebuild and verify
 
