@@ -2,7 +2,7 @@
 
 上传用的 `content` 目录应直接包含 `OniSuperGeotuner.dll`、`mod.yaml`、`mod_info.yaml`、`anim` 和 `WORKSHOP-README.txt`。DLL、两个清单和三个 KAnim 文件应与同版本的复制安装 ZIP 一致。
 
-首次发布时打开 Oxygen Not Included Uploader，点 **Add**。已有条目时，选中该条目点 **Edit**。按对应字段选择发布目录里的文件。
+更新时在 Oxygen Not Included Uploader 选中现有条目 `3851317876` 并点 **Edit**。首次发布才需要点 **Add**。按对应字段选择发布目录里的文件。
 
 | 字段 | 选项 |
 | --- | --- |
@@ -13,4 +13,4 @@
 | Mod Type | `new features` |
 | DLC Compatibility | 按已实测的游戏模式填写 |
 
-发布后可在条目页填写 `release-notes.txt` 中的改动。自己订阅验证时，先停用同名本地版，再启用工坊版。进入存档后检查研究栏图标、目标列表、镜头跳转、左上角返回和一次性材料的激活流程。
+发布后可在条目页填写 `release-notes.txt` 中的改动。自己订阅验证时，先停用同名本地版，再启用工坊版。进入存档后点选一座已激活的泉，查看右侧的超级调谐状态。再切换模式，通过电力覆盖层检查仪器喷发时的 1.2 和 2.4 千瓦功耗。
