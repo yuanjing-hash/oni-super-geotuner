@@ -19,6 +19,8 @@
 
 依照[复制安装说明](docs/install.txt)操作。首版针对游戏构建 766087 编译。
 
+发布到 Steam 时参考[工坊上传说明](docs/workshop.md)。
+
 ## 构建
 
 在 Windows 上使用 PowerShell、Python 3、Roslyn C# 编译器和已安装《缺氧》的 Managed 目录。
