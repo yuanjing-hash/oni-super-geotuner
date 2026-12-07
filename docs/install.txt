@@ -1,4 +1,4 @@
-超级调谐 0.2.1
+超级调谐 0.2.2
 
 1. 退出《缺氧》，备份准备使用的存档。
 2. 将压缩包中的 mods 文件夹复制到「文档/Klei/OxygenNotIncluded」并合并。
@@ -23,3 +23,11 @@
 油井继续使用原版供水、泄压和地面出口。潮汐泉从存水吐水，缺水时等待补充。
 
 卸载前可以在存档中解除各台设施的绑定，然后保存并退出游戏。
+
+English · Local installation
+
+Exit Oxygen Not Included. Merge the archive's mods folder into Documents/Klei/OxygenNotIncluded. Enable Super Geotuner in the mod list and restart if prompted. Disable a duplicate Workshop copy before enabling this local build.
+
+Select a feature on the same asteroid. Deliver the listed materials and let a Duplicant with Field Research commission the station. Use the sliders to set production, eruption and dormancy. The immediate phase buttons change phase on demand. Restore Original keeps the paid binding.
+
+The game language selects Chinese or English automatically. The Tidal Spring appears only when The Aquatic Planet Pack is enabled for the save.

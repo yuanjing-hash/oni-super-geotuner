@@ -1,6 +1,8 @@
 [h1]超级调谐 | Super Geotuner[/h1]
 为《缺氧》建造超级调谐仪，接管已分析间歇泉、火山、气泉和油井储石的出料与周期。当前存档启用水生星球包时，还可以控制原版潮汐泉。
 
+游戏界面会自动跟随语言设置。中文游戏显示中文，其余语言显示英文。
+
 [h2]激活后的调谐控制[/h2]
 [list]
 [*]产量以目标喷发时的每秒流量为基准，最高 1000 倍。
@@ -13,3 +15,19 @@
 超级调谐仪与原版地质调谐仪共享科技，需要 400 千克钢和 100 千克钻石建造。选择目标后，交付一次激活材料，由具备「实地研究」技能的复制人完成研究。旧档已支付的材料和绑定会保留。
 
 油井仍使用原版供水、泄压和地面出口。潮汐泉吞吐库存里的液体，需在存档中启用水生星球包。其他地质目标在本模组独立运行时也可使用。
+
+[h1]English · Super Geotuner[/h1]
+Build a Super Geotuner to control the output and timing of analyzed geysers, volcanoes, vents, and oil-well reservoirs. With The Aquatic Planet Pack active in the save, you can also tune Tidal Springs. The mod follows the game's language.
+
+[h2]Tuning controls[/h2]
+[list]
+[*]Set production up to 1,000× the target's normal eruption flow.
+[*]Set eruption and dormancy independently, with finite settings up to 1,000 cycles. Choose continuous eruption or indefinite dormancy with the slider endpoints.
+[*]Use the immediate phase buttons to start a phase on demand. Restore Original returns the target to its native output and timing while keeping its paid binding.
+[*]The game's target details display the configured flow, the planned average, and the next transition. Supply or pressure can limit actual output.
+[/list]
+
+[h2]Build and commission[/h2]
+The station uses the same research unlock as the regular Geotuner and takes 400 kg of Steel plus 100 kg of Diamond to build. Select a target on the same asteroid, deliver the one-time material cost, and have a Duplicant with Field Research commission it. Existing paid bindings carry over.
+
+Oil wells keep their original water supply, pressure release, and ground outlet. Tidal Springs draw on stored liquid. Supported custom geysers can also be tuned.

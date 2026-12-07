@@ -4,6 +4,8 @@ using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     internal static partial class NativeFeatureTuning
@@ -102,14 +104,14 @@ namespace OniSuperGeotuner
         private static string GetTideState(KPrefabID target)
         {
             if (!IsTideAvailable())
-                return "当前存档未启用潮汐泉";
+                return Text("当前存档未启用潮汐泉", "Tidal Spring is unavailable in this save");
             if (!TideByTarget.TryGetValue(target, out TideControl control))
-                return "等待潮汐泉启动";
+                return Text("等待潮汐泉启动", "Waiting for Tidal Spring startup");
             if (IsTideEmitting(target))
-                return "正在吐水";
+                return Text("正在吐水", "Discharging water");
             if (!control.Owner.ProgramWantsEmission)
-                return control.State.IsSubmerged && !control.State.IsStorageFull ? "调谐休眠 · 蓄水" : "调谐休眠";
-            return control.State.IsSubmerged ? "正在补充蓄水" : "等待周围液体";
+                return control.State.IsSubmerged && !control.State.IsStorageFull ? Text("调谐休眠 · 蓄水", "Dormant · Refilling") : Text("调谐休眠", "Dormant");
+            return control.State.IsSubmerged ? Text("正在补充蓄水", "Refilling") : Text("等待周围液体", "Waiting for surrounding liquid");
         }
 
         private static float GetTideAverage(KPrefabID target)

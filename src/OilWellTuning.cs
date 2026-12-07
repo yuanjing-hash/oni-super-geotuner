@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     internal static partial class NativeFeatureTuning
@@ -97,21 +99,21 @@ namespace OniSuperGeotuner
         {
             OilWellCap cap = GetAttachedOilCap(target);
             if (cap == null)
-                return "等待安装原版油井";
+                return Text("等待安装原版油井", "Waiting for an Oil Well");
             if (OilByTarget.TryGetValue(target, out OilControl control) && !control.Owner.ProgramWantsEmission)
-                return "调谐休眠";
+                return Text("调谐休眠", "Dormant");
             var state = OilState(cap);
             if (state != null && state.IsRunning() &&
                 (state.IsInsideState(state.sm.operational.overpressure) ||
                  state.IsInsideState(state.sm.operational.releasing_pressure)))
-                return "等待泄压";
+                return Text("等待泄压", "Waiting for pressure release");
             var operational = control?.Operational ?? cap.GetComponent<Operational>();
             if (operational != null && !operational.IsOperational)
-                return "油井未运行";
+                return Text("油井未运行", "Oil Well is idle");
             var converter = control?.Converter ?? cap.GetComponent<ElementConverter>();
             if (converter == null || !converter.HasEnoughMassToStartConverting(false))
-                return "等待油井供水";
-            return IsOilEmitting(target) ? "正在抽取" : "等待油井启动";
+                return Text("等待油井供水", "Waiting for water supply");
+            return IsOilEmitting(target) ? Text("正在抽取", "Extracting") : Text("等待油井启动", "Waiting for Oil Well startup");
         }
 
         private static float GetOilAverage(KPrefabID target)

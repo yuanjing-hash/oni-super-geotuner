@@ -2,13 +2,14 @@ using System;
 using HarmonyLib;
 using UnityEngine;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     public sealed class SuperTunerControls : KMonoBehaviour, IMultiSliderControl
     {
         private const string Prefix = "STRINGS.UI.SIDESCREENS.ONISUPERGEOTUNER.";
         private const string Title = Prefix + "PROGRAM";
-        private const string NativeLabel = "原版";
         private const float SliderTravel = 1000f;
         private const float MinimumFiniteTravel = 15f;
         private const float MaximumFiniteTravel = 985f;
@@ -30,10 +31,10 @@ namespace OniSuperGeotuner
 
         internal static void RegisterStrings()
         {
-            Strings.Add(Title, "喷发控制");
-            Strings.Add(Prefix + nameof(Parameter.Output), "产量");
-            Strings.Add(Prefix + nameof(Parameter.Eruption), "喷发期");
-            Strings.Add(Prefix + nameof(Parameter.Rest), "休眠期");
+            Strings.Add(Title, Text("喷发控制", "Eruption Controls"));
+            Strings.Add(Prefix + nameof(Parameter.Output), Text("产量", "Output"));
+            Strings.Add(Prefix + nameof(Parameter.Eruption), Text("喷发期", "Eruption"));
+            Strings.Add(Prefix + nameof(Parameter.Rest), Text("休眠期", "Dormancy"));
         }
 
         internal static void RefreshProgramControls(SuperTuner station)
@@ -69,7 +70,7 @@ namespace OniSuperGeotuner
             }
 
             public string SliderTitleKey => Prefix + parameter;
-            public string SliderUnits => parameter == Parameter.Output ? "倍" : "周期";
+            public string SliderUnits => parameter == Parameter.Output ? Text("倍", "×") : Text("周期", "cycles");
             public int SliderDecimalPlaces(int index) => 3;
             public float GetSliderMin(int index) => parameter == Parameter.Output ? TuningProgramMath.MinimumMultiplier : 0f;
             public float GetSliderMax(int index) => parameter == Parameter.Output ? TuningProgramMath.MaximumMultiplier : InfiniteInput;
@@ -94,10 +95,10 @@ namespace OniSuperGeotuner
             public string GetSliderTooltip(int index)
             {
                 if (parameter == Parameter.Output)
-                    return "倍率乘以目标原本喷发时的每秒流量。可直接输入倍率。";
+                    return Text("倍率乘以目标原本喷发时的每秒流量。可直接输入倍率。", "Multiply the target’s natural output per second while erupting. You can enter the multiplier directly.");
                 if (parameter == Parameter.Eruption)
-                    return "最左侧 0 表示无限休眠，最右侧为无限喷发。中间可设 1 秒至 1000 周期。输入 1001 可选无限喷发。";
-                return "最左侧为无限休眠，最右侧 0 表示无限喷发。中间可设 1 秒至 1000 周期。输入 1001 可选无限休眠。";
+                    return Text("最左侧 0 表示无限休眠，最右侧为无限喷发。中间可设 1 秒至 1000 周期。输入 1001 可选无限喷发。", "Far left: no eruption. Far right: continuous eruption. Choose between 1 second and 1,000 cycles, or enter 1001 for continuous eruption.");
+                return Text("最左侧为无限休眠，最右侧 0 表示无限喷发。中间可设 1 秒至 1000 周期。输入 1001 可选无限休眠。", "Far left: indefinite dormancy. Far right: no dormancy. Choose between 1 second and 1,000 cycles, or enter 1001 for indefinite dormancy.");
             }
 
             // The native row calls this during SetTarget. Input paths below commit only real user edits.
@@ -119,11 +120,11 @@ namespace OniSuperGeotuner
                 row.valueSlider.maxValue = SliderTravel;
                 row.numberInput.field.characterLimit = 8;
                 if (row.minLabel != null)
-                    row.minLabel.text = parameter == Parameter.Output ? "0.01 倍" :
-                        parameter == Parameter.Rest ? "无限" : "0 周期";
+                    row.minLabel.text = parameter == Parameter.Output ? Text("0.01 倍", "0.01×") :
+                        parameter == Parameter.Rest ? Text("无限", "Unlimited") : Text("0 周期", "0 cycles");
                 if (row.maxLabel != null)
-                    row.maxLabel.text = parameter == Parameter.Output ? "1000 倍" :
-                        parameter == Parameter.Rest ? "0 周期" : "无限";
+                    row.maxLabel.text = parameter == Parameter.Output ? Text("1000 倍", "1000×") :
+                        parameter == Parameter.Rest ? Text("0 周期", "0 cycles") : Text("无限", "Unlimited");
                 RefreshView();
             }
 
@@ -135,7 +136,7 @@ namespace OniSuperGeotuner
                 view.valueSlider.SetValueWithoutNotify(ToTrack(current));
                 view.numberInput.currentValue = current;
                 view.numberInput.SetDisplayValue(parameter != Parameter.Output && owner.tuner.ProgramNative
-                    ? NativeLabel : current == InfiniteInput ? "∞" : current.ToString("0.###"));
+                    ? Text("原版", "Natural") : current == InfiniteInput ? "∞" : current.ToString("0.###"));
             }
 
             private float ToTrack(float value)
@@ -172,7 +173,7 @@ namespace OniSuperGeotuner
                     return;
                 // Focusing and leaving a restored value does not opt the station back in.
                 bool unchanged = parameter == Parameter.Output ? input.currentValue == GetSliderValue(0) :
-                    input.field.text == NativeLabel;
+                    !float.TryParse(input.field.text, out _);
                 if (owner.tuner.ProgramNative && unchanged)
                     return;
                 CommitValue(input.currentValue);

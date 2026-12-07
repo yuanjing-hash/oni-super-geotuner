@@ -1,3 +1,8 @@
+0.2.2 · 中英双语
+
+- 调谐仪、目标列表、滑条、状态、效果和提示文字跟随游戏语言显示中文或英文。
+- 工坊介绍和更新说明新增英文。旧存档的绑定、调谐设置和付款记录继续生效。
+
 0.2.1 · 调谐界面修正
 
 - 初始预设按钮换成「恢复原版」。恢复天然产量和周期，保留已付费的绑定。
@@ -11,3 +16,21 @@
 - 支持原版储油石、兼容资源储石和启用水生星球包时的潮汐泉。油井倍率作用于实际排液。潮汐泉的吸水和吐水按库存和供水运行。
 - 保留旧档已经完成的激活、原有模式功耗和目标绑定。
 - 调整设置界面，三根滑条采用游戏侧栏控件，目标选择面板缩紧并保留双击定位和返回。
+
+English
+
+0.2.2 · Chinese and English support
+
+- Added automatic game-language support for the station, target picker, sliders, status, effects, and tooltips.
+- Added an English Workshop description and changelog. Existing bindings, tuning settings, and commissioning payments carry over.
+
+0.2.1 · Tuning interface fixes
+
+- Replaced presets with Restore Original while retaining paid bindings.
+- Added indefinite dormancy and a single-eruption override.
+- Fixed question-mark icons by using available target or product artwork.
+
+0.2.0 · Programmable tuning
+
+- Added production, eruption, and dormancy controls, plus immediate phase actions and effective rates in the native details.
+- Added native oil reservoirs, supported custom reservoirs, and the optional Tidal Spring.

@@ -2,6 +2,8 @@ using HarmonyLib;
 using TUNING;
 using UnityEngine;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     public sealed class SuperTunerConfig : IBuildingConfig
@@ -68,15 +70,24 @@ namespace OniSuperGeotuner
             building.AddOrGet<SuperTunerForceRestButton>();
         }
 
+        private static void RegisterStrings()
+        {
+            Strings.Add(PrefabStrings + "NAME", Text("超级调谐仪", "Super Geotuner"));
+            Strings.Add(PrefabStrings + "DESC", Text(
+                "交付一次性调谐材料后，由具备实地研究技能的复制人完成实验，控制同一星球上的一座可用间歇泉、储石或潮汐泉。",
+                "After a one-time material delivery, a Duplicant with Field Research commissions this building to control one eligible geyser, reservoir or Tidal Spring on the same asteroid."));
+            Strings.Add(PrefabStrings + "EFFECT", Text(
+                "激活后可调整瞬时产量、喷发期和休眠期，也可立即喷发或休眠。调谐运行需要供电。",
+                "Once commissioned, adjust output, eruption duration and dormancy, or start either phase immediately. Tuning requires power."));
+            SuperTunerControls.RegisterStrings();
+        }
+
         [HarmonyPatch(typeof(GeneratedBuildings), nameof(GeneratedBuildings.LoadGeneratedBuildings))]
         private static class PlanMenuPatch
         {
             private static void Prefix()
             {
-                Strings.Add(PrefabStrings + "NAME", "超级调谐仪");
-                Strings.Add(PrefabStrings + "DESC", "交付一次性调谐材料后，由具备实地研究技能的复制人完成实验，控制同一星球上的一座可用间歇泉、储石或潮汐泉。");
-                Strings.Add(PrefabStrings + "EFFECT", "激活后可调整瞬时产量、喷发期和休眠期，也可立即喷发或休眠。调谐运行需要供电。");
-                SuperTunerControls.RegisterStrings();
+                RegisterStrings();
 
                 const string category = "Equipment";
                 if (!BUILDINGS.PLANSUBCATEGORYSORTING.TryGetValue(GeoTunerConfig.ID, out string subcategory))

@@ -4,6 +4,8 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     public sealed class SuperTunerTargetPicker : KScreen
@@ -47,7 +49,7 @@ namespace OniSuperGeotuner
                 template = root.gameObject.AddComponent<SuperTunerTargetPicker>();
             }
 
-            current = details.SetSecondarySideScreen(template, "选择调谐目标") as SuperTunerTargetPicker;
+            current = details.SetSecondarySideScreen(template, Text("选择调谐目标", "Select Tuning Target")) as SuperTunerTargetPicker;
             if (current != null)
                 current.Bind(station);
         }
@@ -118,7 +120,7 @@ namespace OniSuperGeotuner
             if (!tuner.TrySelectTarget(target))
             {
                 RefreshRows();
-                hint.text = "这个目标已不可用";
+                hint.text = Text("这个目标已不可用", "This target is no longer available");
                 return;
             }
 
@@ -179,8 +181,8 @@ namespace OniSuperGeotuner
             }
 
             locate.interactable = selected != null;
-            hint.text = choices.Count == 0 ? "这颗星球没有可用的调谐目标"
-                : canChoose ? "双击定位" : "已绑定";
+            hint.text = choices.Count == 0 ? Text("这颗星球没有可用的调谐目标", "No eligible targets on this asteroid")
+                : canChoose ? Text("双击定位", "Double-click to locate") : Text("已绑定", "Bound");
         }
 
         private void BuildControls()
@@ -199,11 +201,11 @@ namespace OniSuperGeotuner
 
             var panel = CreateRect(frame, "Target controls");
             Stretch(panel, 0, 0, 0, 0);
-            var close = MakeButton(panel, "关闭", Close, out _);
+            var close = MakeButton(panel, Text("关闭", "Close"), Close, out _);
             Place(close.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f),
                 new Vector2(-5f, 4f), new Vector2(48f, 29f));
 
-            locate = MakeButton(panel, "定位", LocateSelected, out _);
+            locate = MakeButton(panel, Text("定位", "Locate"), LocateSelected, out _);
             Place(locate.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f),
                 new Vector2(-58f, 4f), new Vector2(48f, 29f));
 

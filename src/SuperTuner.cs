@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using KSerialization;
 using UnityEngine;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     [SerializationConfig(MemberSerialization.OptIn)]
@@ -90,8 +92,8 @@ namespace OniSuperGeotuner
             {
                 var selected = PreviewTarget;
                 if (BindingNeedsRelease)
-                    return bindingIssue == BindingIssue.Contested ? "绑定冲突" : "目标已失效";
-                return selected != null ? GetTargetName(selected) : "未选择";
+                    return bindingIssue == BindingIssue.Contested ? Text("绑定冲突", "Binding conflict") : Text("目标已失效", "Target no longer available");
+                return selected != null ? GetTargetName(selected) : Text("未选择", "None selected");
             }
         }
 
@@ -211,16 +213,18 @@ namespace OniSuperGeotuner
         internal string DescribeProjectedFlow()
         {
             if (ProgramNative)
-                return "按游戏原版产量和周期运行。";
+                return Text("按游戏原版产量和周期运行。", "Using the natural output and schedule.");
             var selected = PreviewTarget;
             return selected != null && SuperTuningRuntime.TryGetProjectedFlow(selected, this, out float rate)
-                ? $"喷发流量 {rate:0.###} 千克/秒 · 计划平均 {ProgramAverage(rate):0.###} 千克/秒"
-                : "选择一个可用的调谐目标以查看产量。";
+                ? FormatText("喷发流量 {0} · 计划平均 {1}", "Eruption Output: {0} · Scheduled Average: {1}", FlowText(rate), FlowText(ProgramAverage(rate)))
+                : Text("选择一个可用的调谐目标以查看产量。", "Choose an eligible target to see projected output.");
         }
 
         internal string DescribeReceipt()
         {
-            return paidMaterial.IsValid ? $"已一次性交付 {paidMass:0.##} 千克{GetMaterialName(paidMaterial)}。" : string.Empty;
+            return paidMaterial.IsValid ? FormatText(
+                "已一次性交付 {0:0.##} 千克{1}。",
+                "One-time delivery complete: {0:0.##} kg of {1}.", paidMass, GetMaterialName(paidMaterial)) : string.Empty;
         }
 
         private bool SetTarget(KPrefabID next)
@@ -509,7 +513,7 @@ namespace OniSuperGeotuner
 
         private static StatusItem CreateStatusItem()
         {
-            var item = new StatusItem("OniSuperGeotuner", "超级调谐", "超级调谐",
+            var item = new StatusItem("OniSuperGeotuner", TuningTitle, TuningTitle,
                 "", StatusItem.IconType.Info, NotificationType.Neutral, false,
                 HashedString.Invalid, StatusItem.ALL_OVERLAYS, false,
                 (text, data) => data is SuperTuner tuner ? tuner.StatusText() : text);
@@ -527,27 +531,31 @@ namespace OniSuperGeotuner
             statusHandle = selectable.ReplaceStatusItem(statusHandle, BuildingStatus, this);
         }
 
-        private string StatusText()
+        private string StatusText() => TuningTitle + " · " + DescribeStatus();
+
+        private string DescribeStatus()
         {
             switch (status)
             {
-                case Status.MissingTarget: return "超级调谐 · 原目标已失效，请解除旧绑定后重新选择";
-                case Status.RestoringTarget: return "超级调谐 · 正在恢复已保存的目标";
-                case Status.Taken: return "超级调谐 · 目标已被另一台调谐仪绑定，请解除冲突绑定后重新选择";
-                case Status.RuntimeUnavailable: return "超级调谐 · 当前游戏版本的喷发控制不可用";
-                case Status.UnavailableMaterial: return "超级调谐 · 此目标没有可交付的激活材料";
-                case Status.InvalidOutput: return "超级调谐 · 当前模式没有可用流量";
-                case Status.AwaitingDelivery: return $"超级调谐 · 等待交付 {MaterialName}（{DeliveredMass:0.##}/{materialMass:0.##} 千克）";
-                case Status.WaitingToResearch: return "超级调谐 · 材料已齐，等待供电或设施启用";
-                case Status.ResearchQueued: return "超级调谐 · 等待具备实地研究技能的复制人";
-                case Status.Researching: return "超级调谐 · 正在编写调谐数据";
-                case Status.NoPower: return "超级调谐 · 已激活，等待供电或设施启用";
-                case Status.NativeOperation: return "超级调谐 · 原版运行";
-                case Status.Emitting: return "超级调谐 · 出料中";
-                case Status.Resting: return ProgramInfiniteRest ? "超级调谐 · 无限休眠" :
-                    ProgramManualHold ? "超级调谐 · 手动休眠" : "超级调谐 · 休眠中";
-                case Status.WaitingToEmit: return "超级调谐 · 等待目标出料";
-                default: return "超级调谐 · 请选择调谐目标";
+                case Status.MissingTarget: return Text("原目标已失效，请解除旧绑定后重新选择", "Release the invalid binding and select another target");
+                case Status.RestoringTarget: return Text("正在恢复已保存的目标", "Restoring saved target");
+                case Status.Taken: return Text("目标已被另一台调谐仪绑定，请解除冲突绑定后重新选择", "Target is bound to another Super Geotuner. Release the conflicting binding and select again");
+                case Status.RuntimeUnavailable: return Text("当前游戏版本的喷发控制不可用", "Eruption control is unavailable in this game version");
+                case Status.UnavailableMaterial: return Text("此目标没有可交付的激活材料", "No deliverable commissioning material for this target");
+                case Status.InvalidOutput: return Text("当前模式没有可用流量", "No valid output for the current program");
+                case Status.AwaitingDelivery: return FormatText(
+                    "等待交付 {0}（{1:0.##}/{2:0.##} 千克）",
+                    "Waiting for {0} ({1:0.##}/{2:0.##} kg)", MaterialName, DeliveredMass, materialMass);
+                case Status.WaitingToResearch: return Text("材料已齐，等待供电或设施启用", "Supplied. Waiting for power or for the station to be enabled");
+                case Status.ResearchQueued: return Text("等待具备实地研究技能的复制人", "Waiting for a Duplicant with Field Research");
+                case Status.Researching: return Text("正在编写调谐数据", "Commissioning in progress");
+                case Status.NoPower: return Text("已激活，等待供电或设施启用", "Commissioned. Waiting for power or for the station to be enabled");
+                case Status.NativeOperation: return Text("原版运行", "Natural operation");
+                case Status.Emitting: return Text("出料中", "Producing");
+                case Status.Resting: return ProgramInfiniteRest ? Text("无限休眠", "Indefinitely dormant") :
+                    ProgramManualHold ? Text("手动休眠", "Manually dormant") : Text("休眠中", "Dormant");
+                case Status.WaitingToEmit: return Text("等待目标出料", "Waiting for target output");
+                default: return Text("请选择调谐目标", "Select a tuning target");
             }
         }
     }

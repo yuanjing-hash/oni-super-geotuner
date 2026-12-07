@@ -1,5 +1,7 @@
 using System;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     // Presents the station's paid binding as a separate entry on the target's native status panel.
@@ -118,25 +120,25 @@ namespace OniSuperGeotuner
             string stateName;
             switch (state)
             {
-                case State.Emitting: stateName = "出料中"; break;
-                case State.Resting: stateName = "休眠中"; break;
-                case State.InfiniteRest: stateName = "无限休眠"; break;
-                case State.ManualHold: stateName = "手动休眠"; break;
-                case State.NativeWaiting: stateName = string.IsNullOrEmpty(reason) ? "等待出流" : reason; break;
-                case State.PressureBlocked: stateName = "超压暂停"; break;
-                case State.StationPaused: stateName = "仪器停运"; break;
-                default: stateName = "等待出流"; break;
+                case State.Emitting: stateName = Text("出料中", "Producing"); break;
+                case State.Resting: stateName = Text("休眠中", "Dormant"); break;
+                case State.InfiniteRest: stateName = Text("无限休眠", "Indefinitely Dormant"); break;
+                case State.ManualHold: stateName = Text("手动休眠", "Manually Dormant"); break;
+                case State.NativeWaiting: stateName = string.IsNullOrEmpty(reason) ? Text("等待出流", "Waiting for output") : reason; break;
+                case State.PressureBlocked: stateName = Text("超压暂停", "Overpressurized"); break;
+                case State.StationPaused: stateName = Text("仪器停运", "Station inactive"); break;
+                default: stateName = Text("等待出流", "Waiting for output"); break;
             }
 
             if (flow <= 0f)
-                return $"超级调谐 · {stateName}（当前无有效流量）";
-            string rate = flow < 0.001f ? $"{flow * 1000f:0.###} 克/秒" : $"{flow:0.###} 千克/秒";
-            return $"超级调谐 · {stateName}（目标 {rate}）";
+                return FormatText("{0} · {1}（当前无有效流量）", "{0} · {1} (no valid output)", TuningTitle, stateName);
+            string rate = FlowText(flow);
+            return FormatText("{0} · {1}（目标 {2}）", "{0} · {1} (target {2})", TuningTitle, stateName, rate);
         }
 
         private static StatusItem CreateStatusItem()
         {
-            var item = new StatusItem("OniSuperGeotunerTarget", "超级调谐", "超级调谐",
+            var item = new StatusItem("OniSuperGeotunerTarget", TuningTitle, TuningTitle,
                 "", StatusItem.IconType.Info, NotificationType.Neutral, false,
                 HashedString.Invalid, StatusItem.ALL_OVERLAYS, false,
                 (text, data) => (data as GeyserTuningStatus)?.label ?? text);
@@ -148,15 +150,17 @@ namespace OniSuperGeotuner
 
         private string BuildTooltip()
         {
-            string station = owner == null ? "超级调谐仪" : STRINGS.UI.StripLinkFormatting(owner.GetProperName());
+            string station = owner == null ? Text("超级调谐仪", "Super Geotuner") : STRINGS.UI.StripLinkFormatting(owner.GetProperName());
             if (owner == null)
                 return label;
-            string text = $"{label}\n绑定设施 {station}\n计划平均 {owner.ProgramAverage(shownFlow):0.###} 千克/秒";
+            string text = FormatText(
+                "{0}\n绑定设施 {1}\n计划平均 {2}",
+                "{0}\nBound Station: {1}\nScheduled Average: {2}", label, station, FlowText(owner.ProgramAverage(shownFlow)));
             if (geyser == null && target != null)
             {
                 float actual = NativeFeatureTuning.GetActualAverage(target);
                 if (actual >= 0f)
-                    text += $"\n实测平均 {actual:0.###} 千克/秒";
+                    text += FormatText("\n实测平均 {0}", "\nMeasured Average: {0}", FlowText(actual));
             }
             return text;
         }

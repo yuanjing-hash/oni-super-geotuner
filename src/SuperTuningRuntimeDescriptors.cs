@@ -4,6 +4,8 @@ using System.Reflection.Emit;
 using HarmonyLib;
 using Configuration = GeyserConfigurator.GeyserInstanceConfiguration;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     internal static partial class SuperTuningRuntime
@@ -92,31 +94,31 @@ namespace OniSuperGeotuner
         // their own details instead of displaying a second, independent copy of the program.
         internal static void AppendProgramEffects(SuperTuner owner, float flow, List<Descriptor> descriptors)
         {
-            string eruption = owner.ProgramInfiniteRest ? "0 秒" :
-                owner.ProgramContinuous ? "无限" : FormatDuration(owner.ProgramEruptionSeconds);
-            string rest = owner.ProgramInfiniteRest ? "无限" :
-                owner.ProgramContinuous ? "0 秒" : FormatDuration(owner.ProgramRestSeconds);
-            AddEffect(descriptors, "喷发期 · " + eruption, "超级调谐设定的持续出料时间。");
-            AddEffect(descriptors, "休眠期 · " + rest, "超级调谐设定的停止出料时间。");
+            string eruption = owner.ProgramInfiniteRest ? Text("0 秒", "0 s") :
+                owner.ProgramContinuous ? Text("无限", "Unlimited") : FormatDuration(owner.ProgramEruptionSeconds);
+            string rest = owner.ProgramInfiniteRest ? Text("无限", "Unlimited") :
+                owner.ProgramContinuous ? Text("0 秒", "0 s") : FormatDuration(owner.ProgramRestSeconds);
+            AddEffect(descriptors, Text("喷发期 · ", "Eruption · ") + eruption, Text("超级调谐设定的持续出料时间。", "Time spent producing during each tuned eruption."));
+            AddEffect(descriptors, Text("休眠期 · ", "Dormancy · ") + rest, Text("超级调谐设定的停止出料时间。", "Time spent dormant between tuned eruptions."));
 
             string transition;
             if (owner.ProgramManualHold || (owner.ProgramInfiniteRest && !owner.ProgramWantsEmission))
-                transition = "下次喷发 · 等待手动恢复";
+                transition = Text("下次喷发 · 等待手动恢复", "Next Eruption · Awaiting manual restart");
             else if (owner.ProgramContinuous)
-                transition = "下次休眠 · 不自动休眠";
+                transition = Text("下次休眠 · 不自动休眠", "Next Dormancy · No automatic dormancy");
             else
-                transition = (owner.ProgramWantsEmission ? "下次休眠 · " : "下次喷发 · ") +
+                transition = (owner.ProgramWantsEmission ? Text("下次休眠 · ", "Next Dormancy · ") : Text("下次喷发 · ", "Next Eruption · ")) +
                     FormatDuration(owner.ProgramSecondsRemaining);
-            AddEffect(descriptors, transition, "超级调谐当前阶段的倒计时。");
+            AddEffect(descriptors, transition, Text("超级调谐当前阶段的倒计时。", "Time until the current tuning phase ends."));
 
             string average = GameUtil.GetFormattedMass(owner.ProgramAverage(flow), GameUtil.TimeSlice.PerSecond);
-            AddEffect(descriptors, "计划平均产量 · " + average, "按设定流量和喷发／休眠时间计算。超压、供给不足等可减少实际出料。");
+            AddEffect(descriptors, Text("计划平均产量 · ", "Scheduled Average Output · ") + average, Text("按设定流量和喷发／休眠时间计算。超压、供给不足等可减少实际出料。", "Calculated from the configured output, eruption and dormancy. Overpressure and supply shortages may lower actual output."));
         }
 
         private static string FormatDuration(double seconds)
         {
             return seconds < TuningProgramMath.SecondsPerCycle
-                ? $"{seconds:0.#} 秒"
+                ? FormatText("{0:0.#} 秒", "{0:0.#} s", seconds)
                 : GameUtil.GetFormattedCycles((float)seconds, "0.##", false);
         }
 

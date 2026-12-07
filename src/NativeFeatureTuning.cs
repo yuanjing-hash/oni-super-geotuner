@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using HarmonyLib;
 
+using static OniSuperGeotuner.GeotunerText;
+
 namespace OniSuperGeotuner
 {
     internal static partial class NativeFeatureTuning
@@ -108,7 +110,7 @@ namespace OniSuperGeotuner
         internal static string GetState(KPrefabID target)
         {
             if (target == null)
-                return "目标已失效";
+                return Text("目标已失效", "Target no longer available");
             return target.PrefabID() == TideTag ? GetTideState(target) : GetOilState(target);
         }
 
