@@ -94,6 +94,31 @@ try {
         throw 'Unexpected target list size. Keep the compact panel and full-height touch rows.'
     }
 
+    $icon = $mod.MainModule.GetType('OniSuperGeotuner.SuperTunerTargetIcon')
+    $iconLookup = $icon.Methods | Where-Object Name -eq 'TryGet'
+    $getAnimation = $icon.Methods | Where-Object Name -eq 'GetAnimationSprite'
+    $getSymbol = $icon.Methods | Where-Object Name -eq 'GetSymbolSprite'
+    $usable = $icon.Methods | Where-Object Name -eq 'IsUsable'
+    $setTarget = ($picker.NestedTypes | Where-Object Name -eq 'TargetRow').Methods | Where-Object Name -eq 'SetTarget'
+    $nativeFactory = $game.MainModule.GetType('Def').Methods |
+        Where-Object Name -eq 'GetUISpriteFromMultiObjectAnim'
+    if (!($nativeFactory.Body.Instructions | Where-Object { $_.Operand -ceq 'unknown' }) -or
+        !($getAnimation.Body.Instructions | Where-Object { $_.Operand -ceq 'body' }) -or
+        !(Find-Call $getSymbol 'KAnim/Build::GetSymbol(KAnimHashedString)') -or
+        !(Find-Call $getSymbol 'Def::GetUISpriteFromMultiObjectAnim(KAnimFile,System.String,System.Boolean,System.String)') -or
+        !(Find-Call $getSymbol 'SuperTunerTargetIcon::IsUsable(UnityEngine.Sprite)') -or
+        !($usable.Body.Instructions | Where-Object { $_.Operand -ceq 'unknown' }) -or
+        !($usable.Body.Instructions | Where-Object { $_.Operand -ceq 'unknown_far' })) {
+        throw 'Use an available KAnim symbol and reject both native question-mark fallbacks.'
+    }
+    if (!(Find-Call $iconLookup 'ElementLoader::FindElementByHash(SimHashes)') -or
+        !(Find-Call $iconLookup 'SuperTunerTargetIcon::IsUsable(UnityEngine.Sprite)') -or
+        !(Find-Call $setTarget 'SuperTunerTargetIcon::TryGet(KPrefabID,UnityEngine.Sprite&,UnityEngine.Color&)') -or
+        !(Find-Call $setTarget 'UnityEngine.UI.Image::set_overrideSprite(UnityEngine.Sprite)') -or
+        !(Find-Call $setTarget 'UnityEngine.GameObject::SetActive(System.Boolean)')) {
+        throw 'Use a real product fallback or hide the image, clearing recycled native row graphics.'
+    }
+
     Write-Output 'PASS: native secondary target list, checked choices, idempotent binding, quick-repeat location and native return action.'
 }
 finally {

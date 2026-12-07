@@ -5,36 +5,43 @@ namespace OniSuperGeotuner
 {
     public sealed partial class SuperTuner
     {
-        // Zero in older saves retains their original Steady or Overdrive flow calculation.
+        // A missing multiplier in an already commissioned save retains its original flow.
         [Serialize] private float programMultiplier;
         [Serialize] private float programFiniteEruptionCycles = 1f;
         [Serialize] private float programFiniteRestCycles = 1f;
         [Serialize] private bool programFiniteSchedule;
+        [Serialize] private bool programInfiniteRest;
+        [Serialize] private bool programNative;
         [Serialize] private bool programResting;
         [Serialize] private double programRemaining;
 
         private double programClock;
         private bool programClockRunning;
 
-        internal bool ProgramContinuous => !programFiniteSchedule;
-        internal bool ProgramWantsEmission => !programResting;
+        internal bool ProgramNative => programNative;
+        internal bool ProgramInfiniteRest => programInfiniteRest;
+        internal bool ProgramContinuous => !programFiniteSchedule && !programInfiniteRest && !programNative;
+        internal bool ProgramWantsEmission => !programNative && !programResting;
         internal bool ProgramManualHold => ProgramContinuous && programResting;
         internal float ProgramFiniteEruptionCycles => TuningProgramMath.ClampCycles(
             programFiniteEruptionCycles > 0f ? programFiniteEruptionCycles : 1f);
         internal float ProgramFiniteRestCycles => TuningProgramMath.ClampCycles(
             programFiniteRestCycles > 0f ? programFiniteRestCycles : 1f);
-        internal float ProgramEruptionSeconds => ProgramContinuous
-            ? float.PositiveInfinity : ProgramFiniteEruptionCycles * TuningProgramMath.SecondsPerCycle;
-        internal float ProgramRestSeconds => ProgramContinuous
-            ? 0f : ProgramFiniteRestCycles * TuningProgramMath.SecondsPerCycle;
-        internal float ProgramSecondsRemaining => ProgramContinuous ? float.PositiveInfinity : (float)CurrentRemaining;
+        private float FiniteEruptionSeconds => ProgramFiniteEruptionCycles * TuningProgramMath.SecondsPerCycle;
+        internal float ProgramEruptionSeconds => programInfiniteRest ? 0f :
+            ProgramContinuous ? float.PositiveInfinity : FiniteEruptionSeconds;
+        internal float ProgramRestSeconds => programInfiniteRest ? float.PositiveInfinity :
+            ProgramContinuous ? 0f : ProgramFiniteRestCycles * TuningProgramMath.SecondsPerCycle;
+        internal float ProgramSecondsRemaining => ProgramNative || ProgramContinuous
+            ? float.PositiveInfinity : (float)CurrentRemaining;
 
         internal float ProgramOutputMultiplier
         {
             get
             {
-                if (programMultiplier > 0f)
-                    return TuningProgramMath.ClampMultiplier(programMultiplier);
+                float multiplier = EffectiveProgramMultiplier;
+                if (multiplier > 0f)
+                    return multiplier;
 
                 var selected = PreviewTarget;
                 var geyser = selected == null ? null : selected.GetComponent<Geyser>();
@@ -49,27 +56,41 @@ namespace OniSuperGeotuner
             }
         }
 
-        private double CurrentDuration => programResting ? ProgramRestSeconds : ProgramEruptionSeconds;
+        private float EffectiveProgramMultiplier
+        {
+            get
+            {
+                if (!Activated || ProgramNative)
+                    return 1f;
+                return programMultiplier > 0f ? TuningProgramMath.ClampMultiplier(programMultiplier) : 0f;
+            }
+        }
+
+        private double CurrentDuration => programResting ? ProgramRestSeconds :
+            programInfiniteRest ? FiniteEruptionSeconds : ProgramEruptionSeconds;
         private double CurrentRemaining => programRemaining > 0d && !double.IsInfinity(programRemaining)
             ? Math.Min(programRemaining, CurrentDuration) : CurrentDuration;
 
         internal float ProgramFlow(float nativeRate, float nativeAverage)
         {
-            if (programMultiplier > 0f)
-                return TuningProgramMath.Flow(nativeRate, TuningProgramMath.ClampMultiplier(programMultiplier));
+            float multiplier = EffectiveProgramMultiplier;
+            if (multiplier > 0f)
+                return TuningProgramMath.Flow(nativeRate, multiplier);
             return TuningRates.TryGetFlow(mode, nativeRate, nativeAverage, out float value) ? value : 0f;
         }
 
         internal float ProgramFlow(float nativeRate)
         {
-            float multiplier = programMultiplier > 0f ? TuningProgramMath.ClampMultiplier(programMultiplier)
-                : mode == SuperTuneMode.Overdrive ? TuningRates.OverdriveFactor : 1f;
+            float multiplier = EffectiveProgramMultiplier;
+            if (multiplier == 0f)
+                multiplier = mode == SuperTuneMode.Overdrive ? TuningRates.OverdriveFactor : 1f;
             return TuningProgramMath.Flow(nativeRate, multiplier);
         }
 
         internal float ProgramAverage(float instantaneous)
         {
-            return TuningProgramMath.Average(instantaneous, ProgramEruptionSeconds, ProgramRestSeconds);
+            return ProgramNative || ProgramInfiniteRest ? 0f :
+                TuningProgramMath.Average(instantaneous, ProgramEruptionSeconds, ProgramRestSeconds);
         }
 
         internal void SetProgramOutputMultiplier(float multiplier)
@@ -77,8 +98,9 @@ namespace OniSuperGeotuner
             if (!Activated || BindingNeedsRelease)
                 return;
             multiplier = TuningProgramMath.ClampMultiplier(multiplier);
-            if (programMultiplier == multiplier)
+            if (!ProgramNative && programMultiplier == multiplier)
                 return;
+            programNative = false;
             programMultiplier = multiplier;
             UpdateActivation();
         }
@@ -92,6 +114,11 @@ namespace OniSuperGeotuner
                 EnterContinuous();
                 return;
             }
+            if (finiteCycles <= 0f)
+            {
+                EnterInfiniteRest();
+                return;
+            }
 
             AdvanceProgram(programClockRunning);
             double progress = GetPhaseProgress();
@@ -99,10 +126,15 @@ namespace OniSuperGeotuner
             SetFinite(progress);
         }
 
-        internal void SetProgramRest(float cycles)
+        internal void SetProgramRest(float cycles, bool infinite = false)
         {
             if (!Activated || BindingNeedsRelease)
                 return;
+            if (infinite)
+            {
+                EnterInfiniteRest();
+                return;
+            }
             if (cycles <= 0f)
             {
                 EnterContinuous();
@@ -122,6 +154,8 @@ namespace OniSuperGeotuner
 
         private void SetFinite(double phaseProgress)
         {
+            programNative = false;
+            programInfiniteRest = false;
             programFiniteSchedule = true;
             programRemaining = CurrentDuration;
             TuningProgramMath.Advance(ref programResting, ref programRemaining, phaseProgress,
@@ -131,10 +165,24 @@ namespace OniSuperGeotuner
 
         private void EnterContinuous()
         {
-            if (!programFiniteSchedule)
+            if (ProgramContinuous)
                 return;
+            programNative = false;
+            programInfiniteRest = false;
             programFiniteSchedule = false;
             programResting = false;
+            programRemaining = 0d;
+            UpdateActivation();
+        }
+
+        private void EnterInfiniteRest()
+        {
+            if (ProgramInfiniteRest)
+                return;
+            programNative = false;
+            programInfiniteRest = true;
+            programFiniteSchedule = false;
+            programResting = true;
             programRemaining = 0d;
             UpdateActivation();
         }
@@ -144,17 +192,35 @@ namespace OniSuperGeotuner
             if (!Activated || BindingNeedsRelease)
                 return;
             AdvanceProgram(programClockRunning);
+            programNative = false;
             programResting = !emitting;
-            programRemaining = programFiniteSchedule ? CurrentDuration : 0d;
+            programRemaining = programFiniteSchedule || (programInfiniteRest && emitting) ? CurrentDuration : 0d;
+            UpdateActivation();
+        }
+
+        internal void RestoreNativeProgram()
+        {
+            if (!Activated || BindingNeedsRelease || ProgramNative)
+                return;
+            ResetProgramSettings();
+            programNative = true;
             UpdateActivation();
         }
 
         internal void ResetProgram()
         {
-            programMultiplier = 0f;
+            mode = SuperTuneMode.Steady;
+            ResetProgramSettings();
+        }
+
+        private void ResetProgramSettings()
+        {
+            programMultiplier = 1f;
             programFiniteEruptionCycles = 1f;
             programFiniteRestCycles = 1f;
             programFiniteSchedule = false;
+            programInfiniteRest = false;
+            programNative = false;
             programResting = false;
             programRemaining = 0d;
             programClockRunning = false;
@@ -171,11 +237,24 @@ namespace OniSuperGeotuner
             }
 
             double now = clock.GetTimeAsDouble();
-            if (programClockRunning && programFiniteSchedule && now > programClock)
+            if (programClockRunning && now > programClock)
             {
-                programRemaining = CurrentRemaining;
-                TuningProgramMath.Advance(ref programResting, ref programRemaining, now - programClock,
-                    ProgramEruptionSeconds, ProgramRestSeconds);
+                double elapsed = now - programClock;
+                if (programInfiniteRest && !programResting)
+                {
+                    programRemaining = CurrentRemaining - elapsed;
+                    if (programRemaining <= 0d)
+                    {
+                        programResting = true;
+                        programRemaining = 0d;
+                    }
+                }
+                else if (programFiniteSchedule)
+                {
+                    programRemaining = CurrentRemaining;
+                    TuningProgramMath.Advance(ref programResting, ref programRemaining, elapsed,
+                        ProgramEruptionSeconds, ProgramRestSeconds);
+                }
             }
             programClock = now;
             programClockRunning = running;

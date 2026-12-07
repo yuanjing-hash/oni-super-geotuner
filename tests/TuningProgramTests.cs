@@ -35,7 +35,8 @@ namespace OniSuperGeotuner
 {
     public sealed partial class SuperTuner
     {
-        private SuperTuneMode mode;
+        [KSerialization.Serialize] private SuperTuneMode mode;
+        internal SuperTuneMode SavedMode => mode;
         internal bool Activated = true;
         internal bool BindingNeedsRelease { get; set; }
         internal bool Ready = true;
@@ -46,7 +47,7 @@ namespace OniSuperGeotuner
             mode = overdrive ? SuperTuneMode.Overdrive : SuperTuneMode.Steady;
         }
 
-        private void UpdateActivation() => AdvanceProgram(Activated && Ready && !BindingNeedsRelease);
+        private void UpdateActivation() => AdvanceProgram(Activated && Ready && !BindingNeedsRelease && !ProgramNative);
     }
 }
 
@@ -63,12 +64,24 @@ internal static class TuningProgramTests
         Near(station.ProgramOutputMultiplier, 0.2f, "legacy steady slider readout");
         Near(new SuperTuner(true).ProgramFlow(3f, 0.3f), 3.75f, "legacy overdrive flow");
         Near(station.ProgramFlow(3f), 3f, "legacy mode steady for new native target");
-        Near(new SuperTuner(true).ProgramFlow(3f), 3.75f, "overdrive for new native target");
+        var oldOverdrive = Reload(new SuperTuner(true));
+        Near(oldOverdrive.ProgramFlow(3f, 0.3f), 3.75f, "saved legacy overdrive remains unchanged");
+        Near(oldOverdrive.ProgramFlow(3f), 3.75f, "saved legacy native target remains unchanged");
+        Assert(oldOverdrive.SavedMode == SuperTuneMode.Overdrive, "preserve paid station power rating");
+        oldOverdrive.Activated = false;
+        Near(oldOverdrive.ProgramFlow(3f, 0.3f), 3f, "unpaid legacy target projects new default");
+        oldOverdrive.ResetProgram();
+        oldOverdrive.Activated = true;
+        Assert(oldOverdrive.SavedMode == SuperTuneMode.Steady, "new commissioning uses standard power");
+        Near(oldOverdrive.ProgramOutputMultiplier, 1f, "new commissioning displays 1x");
+        Near(oldOverdrive.ProgramFlow(3f, 0.3f), 3f, "new ordinary binding uses native flow");
+        Near(oldOverdrive.ProgramFlow(3f), 3f, "new reservoir and tidal binding use native flow");
         station.Activated = false;
         station.SetProgramOutputMultiplier(1000f);
         station.SetProgramRest(8f);
-        Assert(station.ProgramContinuous && station.ProgramOutputMultiplier < 1f, "unpaid edits ignored");
+        Assert(station.ProgramContinuous && station.ProgramOutputMultiplier == 1f, "unpaid settings preview 1x");
         station.Activated = true;
+        Near(station.ProgramOutputMultiplier, 0.2f, "unpaid slider edit cannot change saved multiplier");
 
         station.SetProgramOutputMultiplier(3000f);
         Near(station.ProgramOutputMultiplier, 1000f, "maximum multiplier");
@@ -129,9 +142,95 @@ internal static class TuningProgramTests
         Near(station.ProgramSecondsRemaining, 225f, "saved countdown resumes at first tick");
         station.ResetProgram();
         Assert(station.ProgramContinuous && station.ProgramWantsEmission, "explicit release resets program");
-        Near(station.ProgramOutputMultiplier, 0.2f, "release restores baseline preset");
+        Near(station.ProgramOutputMultiplier, 1f, "release restores 1x native flow");
+        Near(station.ProgramFlow(3f, 0.3f), 3f, "released ordinary target is ready for new default");
 
+        TestNativeRestore();
+        TestInfiniteRest(clock);
         Console.WriteLine("PASS {0} output, phase, slider, power pause and save assertions.", assertions);
+    }
+
+    private static void TestNativeRestore()
+    {
+        var station = new SuperTuner(true);
+        station.SetProgramOutputMultiplier(15f);
+        station.SetProgramEruption(2f, false);
+        station.SetProgramRest(8f);
+        station.RestoreNativeProgram();
+        Assert(station.ProgramNative && !station.ProgramWantsEmission && !station.ProgramContinuous,
+            "restore-native releases the custom controls");
+        Assert(station.Activated && station.SavedMode == SuperTuneMode.Overdrive,
+            "restore-native keeps paid state and legacy power rating");
+        Near(station.ProgramOutputMultiplier, 1f, "restored default multiplier");
+        Near(station.ProgramFlow(3f, 0.3f), 3f, "restored geyser flow");
+        Near(station.ProgramFlow(3f), 3f, "restored feature flow");
+        station = Reload(station);
+        Assert(station.ProgramNative && !station.ProgramWantsEmission, "restored native mode survives reload");
+
+        station.SetProgramOutputMultiplier(1f);
+        Assert(!station.ProgramNative && station.ProgramContinuous, "editing default multiplier resumes control");
+        station.RestoreNativeProgram();
+        station.SetProgramEruption(1f, false);
+        Assert(!station.ProgramNative && !station.ProgramContinuous, "editing duration resumes control");
+        station.RestoreNativeProgram();
+        station.ForceProgramPhase(true);
+        Assert(!station.ProgramNative && station.ProgramWantsEmission, "immediate eruption resumes control");
+        station.RestoreNativeProgram();
+        station.ForceProgramPhase(false);
+        Assert(!station.ProgramNative && station.ProgramManualHold, "immediate rest resumes control");
+    }
+
+    private static void TestInfiniteRest(GameClock clock)
+    {
+        var station = new SuperTuner();
+        station.SetProgramEruption(2f, false);
+        station.SetProgramRest(8f);
+        station.SetProgramRest(0f, true);
+        Assert(station.ProgramInfiniteRest && !station.ProgramContinuous && !station.ProgramWantsEmission,
+            "infinite rest suppresses automatic emission");
+        Near(station.ProgramEruptionSeconds, 0f, "infinite rest selects zero scheduled eruption");
+        Assert(float.IsPositiveInfinity(station.ProgramRestSeconds) &&
+            float.IsPositiveInfinity(station.ProgramSecondsRemaining), "infinite rest has no automatic transition");
+        Near(station.ProgramAverage(30f), 0f, "infinite rest schedules no output");
+        station = Reload(station);
+        Assert(station.ProgramInfiniteRest && !station.ProgramWantsEmission, "infinite rest survives reload");
+
+        station.ForceProgramPhase(true);
+        Assert(station.ProgramInfiniteRest && station.ProgramWantsEmission,
+            "immediate eruption is a pulse without modifying the infinite-rest setting");
+        Near(station.ProgramSecondsRemaining, 1200f, "pulse uses remembered finite eruption duration");
+        clock.Time += 300d;
+        station.AdvanceProgram(true);
+        Near(station.ProgramSecondsRemaining, 900f, "pulse advances in simulation seconds");
+        station.AdvanceProgram(false);
+        clock.Time += 500d;
+        station.AdvanceProgram(false);
+        Near(station.ProgramSecondsRemaining, 900f, "pulse clock holds through outage");
+        station = Reload(station);
+        clock.Time += 300d;
+        station.AdvanceProgram(true);
+        Near(station.ProgramSecondsRemaining, 900f, "partial pulse survives reload without advancing while closed");
+        clock.Time += 900d;
+        station.AdvanceProgram(true);
+        Assert(station.ProgramInfiniteRest && !station.ProgramWantsEmission &&
+            float.IsPositiveInfinity(station.ProgramSecondsRemaining), "pulse ends in infinite rest without cycling");
+        station.ForceProgramPhase(true);
+        station.ForceProgramPhase(false);
+        Assert(station.ProgramInfiniteRest && !station.ProgramWantsEmission &&
+            float.IsPositiveInfinity(station.ProgramSecondsRemaining), "immediate rest cancels a pulse");
+
+        station.SetProgramEruption(3f, false);
+        Assert(!station.ProgramInfiniteRest && !station.ProgramContinuous, "positive eruption exits infinite rest");
+        Near(station.ProgramFiniteRestCycles, 8f, "positive eruption restores saved finite rest");
+        station.SetProgramEruption(0f, false);
+        Assert(station.ProgramInfiniteRest, "zero eruption selects infinite rest");
+        station.SetProgramRest(5f);
+        Assert(!station.ProgramInfiniteRest && !station.ProgramContinuous, "positive rest exits infinite rest");
+        Near(station.ProgramFiniteEruptionCycles, 3f, "positive rest restores saved finite eruption");
+        station.SetProgramRest(0f, true);
+        station.SetProgramRest(0f);
+        Assert(!station.ProgramInfiniteRest && station.ProgramContinuous && station.ProgramWantsEmission,
+            "zero rest still selects continuous eruption");
     }
 
     private static SuperTuner Reload(SuperTuner source)

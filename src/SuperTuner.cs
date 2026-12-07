@@ -14,6 +14,7 @@ namespace OniSuperGeotuner
         [Serialize] private Ref<Geyser> target = new Ref<Geyser>();
         [Serialize] private Ref<KPrefabID> featureTarget = new Ref<KPrefabID>();
         [Serialize] private bool activated;
+        // Retain the saved rating and flow for stations already commissioned by earlier versions.
         [Serialize] private SuperTuneMode mode;
         [Serialize] private Tag paidMaterial;
         [Serialize] private float paidMass;
@@ -60,6 +61,7 @@ namespace OniSuperGeotuner
             ResearchQueued,
             Researching,
             NoPower,
+            NativeOperation,
             Resting,
             Emitting,
             WaitingToEmit
@@ -81,7 +83,6 @@ namespace OniSuperGeotuner
         internal bool BindingNeedsRelease => bindingIssue != BindingIssue.None;
         internal KPrefabID PreviewTarget => !BindingNeedsRelease &&
             SuperTuningRuntime.IsBoundTo(this, trackedTarget) ? trackedTarget : null;
-        internal string ModeName => mode == SuperTuneMode.Overdrive ? "超载" : "稳流";
 
         internal string TargetName
         {
@@ -201,14 +202,6 @@ namespace OniSuperGeotuner
                 cluster.activeWorldId == ClusterUtil.GetMyWorldId(gameObject) && IsEligible(feature, cluster.activeWorldId);
         }
 
-        internal void ChangeMode()
-        {
-            if (activated)
-                return;
-            mode = mode == SuperTuneMode.Overdrive ? SuperTuneMode.Steady : SuperTuneMode.Overdrive;
-            UpdateActivation();
-        }
-
         internal void ReleaseBinding()
         {
             if (CanReleaseBinding && SetTarget(null))
@@ -217,6 +210,8 @@ namespace OniSuperGeotuner
 
         internal string DescribeProjectedFlow()
         {
+            if (ProgramNative)
+                return "按游戏原版产量和周期运行。";
             var selected = PreviewTarget;
             return selected != null && SuperTuningRuntime.TryGetProjectedFlow(selected, this, out float rate)
                 ? $"喷发流量 {rate:0.###} 千克/秒 · 计划平均 {ProgramAverage(rate):0.###} 千克/秒"
@@ -309,7 +304,7 @@ namespace OniSuperGeotuner
             }
 
             bool runtimeAvailable = eligible != null && SuperTuningRuntime.IsAvailableFor(eligible);
-            bool ready = runtimeAvailable && activated && operational.IsOperational &&
+            bool ready = runtimeAvailable && activated && !ProgramNative && operational.IsOperational &&
                 !SuperTuningRuntime.IsOwnedByAnother(this, eligible);
             AdvanceProgram(ready);
             ownsTarget = SuperTuningRuntime.Refresh(this, eligible, ready);
@@ -326,7 +321,7 @@ namespace OniSuperGeotuner
             UpdatePowerRating(commissioned);
             operational.SetActive(emitting || researching);
             UpdateAnimation(emitting);
-            targetStatus.Update(commissioned ? eligible : null, ready, emitting);
+            targetStatus.Update(commissioned && !ProgramNative ? eligible : null, ready, emitting);
 
             if (bindingIssue == BindingIssue.Contested)
                 SetStatus(Status.Taken);
@@ -340,6 +335,8 @@ namespace OniSuperGeotuner
                 SetStatus(Status.Taken);
             else if (!activated)
                 SetStatus(researching ? Status.Researching : pending);
+            else if (ProgramNative)
+                SetStatus(Status.NativeOperation);
             else if (!operational.IsOperational)
                 SetStatus(Status.NoPower);
             else if (!ProgramWantsEmission)
@@ -426,6 +423,7 @@ namespace OniSuperGeotuner
             storage.ConsumeIgnoringDisease(material, receiptMass);
             paidMaterial = material;
             paidMass = receiptMass;
+            ResetProgram();
             activated = true;
             // The simulation tick starts emission after the native worker has finished its chore.
             targetStatus.Update(selected, operational.IsOperational, false);
@@ -470,7 +468,7 @@ namespace OniSuperGeotuner
                 SuperTuningRuntime.Suspend(this);
                 operational.SetActive(false);
                 UpdateAnimation(false);
-                targetStatus.Update(activated ? PreviewTarget : null, false, false);
+                targetStatus.Update(activated && !ProgramNative ? PreviewTarget : null, false, false);
             }
         }
 
@@ -544,8 +542,10 @@ namespace OniSuperGeotuner
                 case Status.ResearchQueued: return "超级调谐 · 等待具备实地研究技能的复制人";
                 case Status.Researching: return "超级调谐 · 正在编写调谐数据";
                 case Status.NoPower: return "超级调谐 · 已激活，等待供电或设施启用";
+                case Status.NativeOperation: return "超级调谐 · 原版运行";
                 case Status.Emitting: return "超级调谐 · 出料中";
-                case Status.Resting: return ProgramManualHold ? "超级调谐 · 手动休眠" : "超级调谐 · 休眠中";
+                case Status.Resting: return ProgramInfiniteRest ? "超级调谐 · 无限休眠" :
+                    ProgramManualHold ? "超级调谐 · 手动休眠" : "超级调谐 · 休眠中";
                 case Status.WaitingToEmit: return "超级调谐 · 等待目标出料";
                 default: return "超级调谐 · 请选择调谐目标";
             }

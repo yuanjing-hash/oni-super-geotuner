@@ -84,7 +84,7 @@ namespace OniSuperGeotuner
             lastClick = null;
             choices.Clear();
             foreach (var row in rows)
-                row.Target = null;
+                row.SetTarget(null);
         }
 
         public override void OnKeyDown(KButtonEvent e)
@@ -370,9 +370,12 @@ namespace OniSuperGeotuner
                 Target = next;
                 if (Icon == null)
                     return;
-                var sprite = next == null ? null : Def.GetUISprite(next.gameObject, "ui", false).first;
+                bool hasIcon = SuperTunerTargetIcon.TryGet(next, out var sprite, out var tint);
+                Icon.overrideSprite = null;
                 Icon.sprite = sprite;
-                Icon.gameObject.SetActive(sprite != null);
+                Icon.color = tint;
+                Icon.preserveAspect = true;
+                Icon.gameObject.SetActive(hasIcon);
             }
 
             internal void ApplySelection(bool selected)

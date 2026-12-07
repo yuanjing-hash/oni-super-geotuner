@@ -61,7 +61,7 @@ namespace OniSuperGeotuner
             building.AddOrGet<SuperTuner>();
             building.AddOrGet<SuperTunerTargetDisplay>();
             building.AddOrGet<SuperTunerTargetButton>();
-            building.AddOrGet<SuperTunerModeButton>();
+            building.AddOrGet<SuperTunerRestoreNativeButton>();
             building.AddOrGet<SuperTunerActivationButton>();
             building.AddOrGet<SuperTunerControls>();
             building.AddOrGet<SuperTunerForceEruptionButton>();

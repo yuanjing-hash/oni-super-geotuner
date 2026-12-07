@@ -92,13 +92,15 @@ namespace OniSuperGeotuner
         // their own details instead of displaying a second, independent copy of the program.
         internal static void AppendProgramEffects(SuperTuner owner, float flow, List<Descriptor> descriptors)
         {
-            string eruption = owner.ProgramContinuous ? "无限" : FormatDuration(owner.ProgramEruptionSeconds);
-            string rest = owner.ProgramContinuous ? "0 周期" : FormatDuration(owner.ProgramRestSeconds);
+            string eruption = owner.ProgramInfiniteRest ? "0 秒" :
+                owner.ProgramContinuous ? "无限" : FormatDuration(owner.ProgramEruptionSeconds);
+            string rest = owner.ProgramInfiniteRest ? "无限" :
+                owner.ProgramContinuous ? "0 秒" : FormatDuration(owner.ProgramRestSeconds);
             AddEffect(descriptors, "喷发期 · " + eruption, "超级调谐设定的持续出料时间。");
             AddEffect(descriptors, "休眠期 · " + rest, "超级调谐设定的停止出料时间。");
 
             string transition;
-            if (owner.ProgramManualHold)
+            if (owner.ProgramManualHold || (owner.ProgramInfiniteRest && !owner.ProgramWantsEmission))
                 transition = "下次喷发 · 等待手动恢复";
             else if (owner.ProgramContinuous)
                 transition = "下次休眠 · 不自动休眠";

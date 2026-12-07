@@ -10,6 +10,7 @@ namespace OniSuperGeotuner
             Waiting,
             Emitting,
             Resting,
+            InfiniteRest,
             ManualHold,
             NativeWaiting,
             PressureBlocked,
@@ -92,7 +93,11 @@ namespace OniSuperGeotuner
             if (!runnable)
                 return State.StationPaused;
             if (!owner.ProgramWantsEmission)
+            {
+                if (owner.ProgramInfiniteRest)
+                    return State.InfiniteRest;
                 return owner.ProgramManualHold ? State.ManualHold : State.Resting;
+            }
             if (!validFlow)
                 return State.Waiting;
             if (emitting)
@@ -115,6 +120,7 @@ namespace OniSuperGeotuner
             {
                 case State.Emitting: stateName = "出料中"; break;
                 case State.Resting: stateName = "休眠中"; break;
+                case State.InfiniteRest: stateName = "无限休眠"; break;
                 case State.ManualHold: stateName = "手动休眠"; break;
                 case State.NativeWaiting: stateName = string.IsNullOrEmpty(reason) ? "等待出流" : reason; break;
                 case State.PressureBlocked: stateName = "超压暂停"; break;

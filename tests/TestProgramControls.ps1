@@ -46,6 +46,8 @@ try {
     Require-Call (Method $bind 'Postfix') 'Bind'
     Require-Call (Method $bind 'Finalizer') 'EndBinding'
     Require-Call (Method $slider 'RefreshView') 'SetValueWithoutNotify'
+    Require-Call (Method $slider 'RefreshView') 'get_ProgramNative'
+    Require-Call (Method $slider 'GetSliderValue') 'get_ProgramInfiniteRest'
     Require-Call (Method $slider 'Bind') 'set_characterLimit'
     $commit = Method $slider 'CommitValue'
     if ($commit.Body.Instructions[1].Operand.Name -ne 'binding') { throw 'Input events must ignore row binding.' }
@@ -59,9 +61,46 @@ try {
         Require-Call (Method $type 'OnSidescreenButtonPressed') 'ForceProgramPhase'
     }
 
-    Write-Output 'PASS: three native commissioned-only slider rows, guarded rebind, silent linked refresh and two immediate phase actions.'
+    $restore = Method ($module.GetType('OniSuperGeotuner.SuperTunerRestoreNativeButton')) 'OnSidescreenButtonPressed'
+    Require-Call $restore 'RestoreNativeProgram'
+    Require-Call $restore 'RefreshProgramControls'
+
+    Write-Output 'PASS: three commissioned-only slider rows, guarded rebind, silent linked refresh, original restore and two immediate phase actions.'
 }
 finally {
     $game.Dispose()
     $mod.Dispose()
 }
+
+# Exercise both directions of the compiled track mapping without opening a game or creating Unity objects.
+foreach ($file in 'UnityEngine.CoreModule.dll', 'UnityEngine.UI.dll', 'Unity.TextMeshPro.dll',
+    'Assembly-CSharp-firstpass.dll', 'Assembly-CSharp.dll') {
+    [Reflection.Assembly]::LoadFrom((Join-Path $GameManaged $file)) | Out-Null
+}
+$runtime = [Reflection.Assembly]::LoadFrom((Resolve-Path -LiteralPath $ModAssembly).Path)
+$parameter = $runtime.GetType('OniSuperGeotuner.SuperTunerControls+Parameter', $true)
+$adapter = $runtime.GetType('OniSuperGeotuner.SuperTunerControls+ProgramSlider', $true)
+$privateInstance = [Reflection.BindingFlags]'Instance, NonPublic'
+$construct = $adapter.GetConstructors($privateInstance) | Select-Object -First 1
+$encode = $adapter.GetMethod('ToTrack', $privateInstance)
+$decode = $adapter.GetMethod('FromTrack', $privateInstance)
+$eruption = $construct.Invoke(@($null, [Enum]::Parse($parameter, 'Eruption')))
+$rest = $construct.Invoke(@($null, [Enum]::Parse($parameter, 'Rest')))
+
+function Expect-Mapping($slider, [single]$position, [single]$value) {
+    $decoded = $decode.Invoke($slider, @($position))
+    $encoded = $encode.Invoke($slider, @($value))
+    if ([Math]::Abs($decoded - $value) -gt 0.0001 -or [Math]::Abs($encoded - $position) -gt 0.001) {
+        throw "Slider mapping expected $position <-> $value, got $encoded and $decoded."
+    }
+}
+
+Expect-Mapping $eruption 0 0
+Expect-Mapping $eruption 15 (1 / 600)
+Expect-Mapping $eruption 985 1000
+Expect-Mapping $eruption 1000 1001
+Expect-Mapping $rest 0 1001
+Expect-Mapping $rest 15 1000
+Expect-Mapping $rest 985 (1 / 600)
+Expect-Mapping $rest 1000 0
+Write-Output 'PASS: independent zero and infinite endpoints preserve one second and 1000 cycles as finite values on both tracks.'

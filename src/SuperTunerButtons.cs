@@ -28,16 +28,17 @@ namespace OniSuperGeotuner
         public override int ButtonSideScreenSortOrder() => 10;
     }
 
-    public sealed class SuperTunerModeButton : SuperTunerButton
+    public sealed class SuperTunerRestoreNativeButton : SuperTunerButton
     {
-        public override string SidescreenButtonText => "初始预设 · " + Tuner.ModeName;
-        public override string SidescreenButtonTooltip =>
-            $"稳流以普通泉的两倍长期平均流量或油井、潮汐泉的原流量出料，运行功耗 {SuperTunerConfig.StandardWatts / 1000f:0.0} 千瓦。\n" +
-            $"超载以原喷发流量的 125% 喷发，运行功耗 {SuperTunerConfig.OverdriveWatts / 1000f:0.0} 千瓦。\n" +
-            $"调谐研究的运行功耗为 {SuperTunerConfig.StandardWatts / 1000f:0.0} 千瓦。\n" + Tuner.DescribeProjectedFlow();
-        public override bool SidescreenButtonInteractable() => !Tuner.Activated;
-        public override bool SidescreenEnabled() => !Tuner.Activated;
-        public override void OnSidescreenButtonPressed() => Tuner.ChangeMode();
+        public override string SidescreenButtonText => "恢复原版";
+        public override string SidescreenButtonTooltip => "恢复目标的原版产量和周期，保留已付费绑定。调整滑条或手动喷发、休眠可继续调谐。";
+        public override bool SidescreenButtonInteractable() => Tuner.CanControlProgram && !Tuner.ProgramNative;
+        public override bool SidescreenEnabled() => Tuner.CanControlProgram;
+        public override void OnSidescreenButtonPressed()
+        {
+            Tuner.RestoreNativeProgram();
+            SuperTunerControls.RefreshProgramControls(Tuner);
+        }
         public override int ButtonSideScreenSortOrder() => 20;
     }
 
@@ -66,10 +67,14 @@ namespace OniSuperGeotuner
     public sealed class SuperTunerForceEruptionButton : SuperTunerButton
     {
         public override string SidescreenButtonText => "立即喷发";
-        public override string SidescreenButtonTooltip => "开始出料阶段并重计喷发期。目标需要满足供电、供给和出口条件。";
+        public override string SidescreenButtonTooltip => "立即开始出料并重计喷发期。无限休眠时只喷发一次，然后继续休眠。";
         public override bool SidescreenButtonInteractable() => Tuner.CanControlProgram;
         public override bool SidescreenEnabled() => Tuner.CanControlProgram;
-        public override void OnSidescreenButtonPressed() => Tuner.ForceProgramPhase(true);
+        public override void OnSidescreenButtonPressed()
+        {
+            Tuner.ForceProgramPhase(true);
+            SuperTunerControls.RefreshProgramControls(Tuner);
+        }
         public override int ButtonSideScreenSortOrder() => 40;
         public override int HorizontalGroupID() => 31;
     }
@@ -77,10 +82,14 @@ namespace OniSuperGeotuner
     public sealed class SuperTunerForceRestButton : SuperTunerButton
     {
         public override string SidescreenButtonText => "立即休眠";
-        public override string SidescreenButtonTooltip => "停止出料并重计休眠期。连续喷发时，手动休眠持续到恢复喷发或重新设定有限周期。";
+        public override string SidescreenButtonTooltip => "停止出料并重计休眠期。无限休眠时可取消单次喷发。";
         public override bool SidescreenButtonInteractable() => Tuner.CanControlProgram;
         public override bool SidescreenEnabled() => Tuner.CanControlProgram;
-        public override void OnSidescreenButtonPressed() => Tuner.ForceProgramPhase(false);
+        public override void OnSidescreenButtonPressed()
+        {
+            Tuner.ForceProgramPhase(false);
+            SuperTunerControls.RefreshProgramControls(Tuner);
+        }
         public override int ButtonSideScreenSortOrder() => 41;
         public override int HorizontalGroupID() => 31;
     }
