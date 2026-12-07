@@ -63,6 +63,9 @@ namespace OniSuperGeotuner
             building.AddOrGet<SuperTunerTargetButton>();
             building.AddOrGet<SuperTunerModeButton>();
             building.AddOrGet<SuperTunerActivationButton>();
+            building.AddOrGet<SuperTunerControls>();
+            building.AddOrGet<SuperTunerForceEruptionButton>();
+            building.AddOrGet<SuperTunerForceRestButton>();
         }
 
         [HarmonyPatch(typeof(GeneratedBuildings), nameof(GeneratedBuildings.LoadGeneratedBuildings))]
@@ -71,8 +74,9 @@ namespace OniSuperGeotuner
             private static void Prefix()
             {
                 Strings.Add(PrefabStrings + "NAME", "超级调谐仪");
-                Strings.Add(PrefabStrings + "DESC", "交付一次性调谐材料后，由具备实地研究技能的复制人到设备旁完成实验，为同一星球上的一座已分析间歇泉提供持续调谐。");
-                Strings.Add(PrefabStrings + "EFFECT", "稳流以两倍长期平均产量持续喷发。超载以原喷发流量的 125% 持续喷发。调谐运行时需要供电。");
+                Strings.Add(PrefabStrings + "DESC", "交付一次性调谐材料后，由具备实地研究技能的复制人完成实验，控制同一星球上的一座可用间歇泉、储石或潮汐泉。");
+                Strings.Add(PrefabStrings + "EFFECT", "激活后可调整瞬时产量、喷发期和休眠期，也可立即喷发或休眠。调谐运行需要供电。");
+                SuperTunerControls.RegisterStrings();
 
                 const string category = "Equipment";
                 if (!BUILDINGS.PLANSUBCATEGORYSORTING.TryGetValue(GeoTunerConfig.ID, out string subcategory))

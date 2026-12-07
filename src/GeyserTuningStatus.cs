@@ -9,6 +9,9 @@ namespace OniSuperGeotuner
         {
             Waiting,
             Emitting,
+            Resting,
+            ManualHold,
+            NativeWaiting,
             PressureBlocked,
             StationPaused
         }
@@ -16,48 +19,51 @@ namespace OniSuperGeotuner
         private static readonly StatusItem Status = CreateStatusItem();
 
         private readonly SuperTuner owner;
-        private Geyser target;
+        private KPrefabID target;
+        private Geyser geyser;
         private KSelectable selectable;
         private ElementEmitter emitter;
         private Guid handle;
-        private SuperTuneMode shownMode;
         private State shownState;
         private float shownFlow;
         private string label;
+        private string shownReason;
 
         internal GeyserTuningStatus(SuperTuner owner)
         {
             this.owner = owner;
         }
 
-        internal void Update(Geyser geyser, SuperTuneMode mode, bool runnable, bool emitting)
+        internal void Update(KPrefabID feature, bool runnable, bool emitting)
         {
-            if (geyser == null)
+            if (feature == null)
             {
                 Clear();
                 return;
             }
 
-            if (!ReferenceEquals(target, geyser))
+            if (!ReferenceEquals(target, feature))
             {
                 Clear();
-                target = geyser;
-                selectable = geyser.GetComponent<KSelectable>();
-                emitter = geyser.GetComponent<ElementEmitter>();
+                target = feature;
+                geyser = feature.GetComponent<Geyser>();
+                selectable = feature.GetComponent<KSelectable>();
+                emitter = feature.GetComponent<ElementEmitter>();
             }
 
             if (selectable == null)
                 return;
 
-            bool validFlow = SuperTuningRuntime.TryGetProjectedFlow(geyser, mode, out float flow);
-            State next = GetState(geyser, runnable, emitting, validFlow);
-            bool changed = label == null || shownMode != mode || shownState != next || shownFlow != flow;
+            bool validFlow = SuperTuningRuntime.TryGetProjectedFlow(feature, owner, out float flow);
+            State next = GetState(runnable, emitting, validFlow);
+            string reason = next == State.NativeWaiting ? NativeFeatureTuning.GetState(feature) : null;
+            bool changed = label == null || shownState != next || shownFlow != flow || shownReason != reason;
             if (changed)
             {
-                shownMode = mode;
                 shownState = next;
                 shownFlow = flow;
-                label = BuildLabel(mode, next, flow);
+                shownReason = reason;
+                label = BuildLabel(next, flow, reason);
             }
 
             if (handle == Guid.Empty)
@@ -71,22 +77,28 @@ namespace OniSuperGeotuner
             var previous = selectable;
             var previousHandle = handle;
             target = null;
+            geyser = null;
             selectable = null;
             emitter = null;
             handle = Guid.Empty;
             label = null;
+            shownReason = null;
             if (previous != null && previousHandle != Guid.Empty)
                 previous.RemoveStatusItem(previousHandle, false);
         }
 
-        private State GetState(Geyser geyser, bool runnable, bool emitting, bool validFlow)
+        private State GetState(bool runnable, bool emitting, bool validFlow)
         {
             if (!runnable)
                 return State.StationPaused;
+            if (!owner.ProgramWantsEmission)
+                return owner.ProgramManualHold ? State.ManualHold : State.Resting;
             if (!validFlow)
                 return State.Waiting;
             if (emitting)
                 return State.Emitting;
+            if (geyser == null)
+                return State.NativeWaiting;
 
             var instance = geyser.smi;
             if (emitter != null && emitter.IsSimActive && emitter.isEmitterBlocked && instance != null && instance.IsRunning() &&
@@ -96,22 +108,24 @@ namespace OniSuperGeotuner
             return State.Waiting;
         }
 
-        private static string BuildLabel(SuperTuneMode mode, State state, float flow)
+        private static string BuildLabel(State state, float flow, string reason)
         {
-            string modeName = mode == SuperTuneMode.Overdrive ? "超载" : "稳流";
             string stateName;
             switch (state)
             {
-                case State.Emitting: stateName = "喷发中"; break;
+                case State.Emitting: stateName = "出料中"; break;
+                case State.Resting: stateName = "休眠中"; break;
+                case State.ManualHold: stateName = "手动休眠"; break;
+                case State.NativeWaiting: stateName = string.IsNullOrEmpty(reason) ? "等待出流" : reason; break;
                 case State.PressureBlocked: stateName = "超压暂停"; break;
                 case State.StationPaused: stateName = "仪器停运"; break;
                 default: stateName = "等待出流"; break;
             }
 
             if (flow <= 0f)
-                return $"超级调谐 · {modeName} · {stateName}（当前模式无有效流量）";
+                return $"超级调谐 · {stateName}（当前无有效流量）";
             string rate = flow < 0.001f ? $"{flow * 1000f:0.###} 克/秒" : $"{flow:0.###} 千克/秒";
-            return $"超级调谐 · {modeName} · {stateName}（预计 {rate}）";
+            return $"超级调谐 · {stateName}（目标 {rate}）";
         }
 
         private static StatusItem CreateStatusItem()
@@ -129,7 +143,16 @@ namespace OniSuperGeotuner
         private string BuildTooltip()
         {
             string station = owner == null ? "超级调谐仪" : STRINGS.UI.StripLinkFormatting(owner.GetProperName());
-            return $"{label}\n绑定设施 {station}\n预计流量按出口畅通时计算。\n「效果」中的周期和产量为泉的自然数据。";
+            if (owner == null)
+                return label;
+            string text = $"{label}\n绑定设施 {station}\n计划平均 {owner.ProgramAverage(shownFlow):0.###} 千克/秒";
+            if (geyser == null && target != null)
+            {
+                float actual = NativeFeatureTuning.GetActualAverage(target);
+                if (actual >= 0f)
+                    text += $"\n实测平均 {actual:0.###} 千克/秒";
+            }
+            return text;
         }
     }
 }

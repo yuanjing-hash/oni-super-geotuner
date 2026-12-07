@@ -6,12 +6,13 @@ using UnityEngine;
 namespace OniSuperGeotuner
 {
     [SerializationConfig(MemberSerialization.OptIn)]
-    public sealed class SuperTuner : KMonoBehaviour, ISim200ms
+    public sealed partial class SuperTuner : KMonoBehaviour, ISim200ms
     {
         private const string DeliveryReason = "Super Geotuner activation";
         private const string ResearchCancelled = "Super Geotuner commissioning requirements changed";
 
         [Serialize] private Ref<Geyser> target = new Ref<Geyser>();
+        [Serialize] private Ref<KPrefabID> featureTarget = new Ref<KPrefabID>();
         [Serialize] private bool activated;
         [Serialize] private SuperTuneMode mode;
         [Serialize] private Tag paidMaterial;
@@ -30,14 +31,17 @@ namespace OniSuperGeotuner
         private static readonly StatusItem BuildingStatus = CreateStatusItem();
 
         private GeyserTuningStatus targetStatus;
-        private Geyser trackedTarget;
-        private Geyser researchTarget;
+        private KPrefabID trackedTarget;
+        private KPrefabID researchTarget;
         private Chore researchChore;
         private Tag material;
         private float materialMass;
         private bool ownsTarget;
         private bool deliveryOpen;
         private bool hasTargetReference;
+        private bool legacyBinding;
+        private bool simulationStarted;
+        private int targetInstanceId = -1;
         private int spawnBindingId = -1;
         private Guid statusHandle;
         private Status status;
@@ -45,6 +49,7 @@ namespace OniSuperGeotuner
         private enum Status
         {
             NoTarget,
+            RestoringTarget,
             MissingTarget,
             Taken,
             RuntimeUnavailable,
@@ -55,6 +60,7 @@ namespace OniSuperGeotuner
             ResearchQueued,
             Researching,
             NoPower,
+            Resting,
             Emitting,
             WaitingToEmit
         }
@@ -66,13 +72,14 @@ namespace OniSuperGeotuner
             Contested
         }
 
-        private Geyser Target => target.Get();
+        private KPrefabID Target => targetInstanceId < 0 ? null : KPrefabIDTracker.Get().GetInstance(targetInstanceId);
         internal bool Activated => activated;
+        internal bool CanControlProgram => activated && PreviewTarget != null && !BindingNeedsRelease;
         internal bool CanSelectTarget => !activated && !BindingNeedsRelease;
         internal bool CanOpenTargetPicker => !BindingNeedsRelease;
         internal bool CanReleaseBinding => activated || BindingNeedsRelease || hasTargetReference;
         internal bool BindingNeedsRelease => bindingIssue != BindingIssue.None;
-        internal Geyser PreviewTarget => !BindingNeedsRelease &&
+        internal KPrefabID PreviewTarget => !BindingNeedsRelease &&
             SuperTuningRuntime.IsBoundTo(this, trackedTarget) ? trackedTarget : null;
         internal string ModeName => mode == SuperTuneMode.Overdrive ? "超载" : "稳流";
 
@@ -100,11 +107,15 @@ namespace OniSuperGeotuner
             targetStatus = new GeyserTuningStatus(this);
             if (!BindingNeedsRelease)
             {
-                spawnBindingId = SuperTuningRuntime.GetSavedTargetId(target);
+                targetInstanceId = SuperTuningRuntime.GetSavedTargetId(featureTarget);
+                legacyBinding = targetInstanceId < 0;
+                if (legacyBinding)
+                    targetInstanceId = SuperTuningRuntime.GetSavedTargetId(target);
+                spawnBindingId = targetInstanceId;
                 hasTargetReference = spawnBindingId >= 0;
                 SuperTuningRuntime.RegisterSpawnBinding(this, spawnBindingId);
             }
-            UpdatePowerRating(activated && hasTargetReference && SuperTuningRuntime.IsAvailable);
+            UpdatePowerRating(activated && hasTargetReference);
             delivery.Pause(true, DeliveryReason);
             Subscribe((int)GameHashes.OperationalChanged, OnOperationalChanged);
             Subscribe((int)GameHashes.OnStorageChange, OnStorageChanged);
@@ -126,18 +137,21 @@ namespace OniSuperGeotuner
 
         public void Sim200ms(float dt)
         {
+            simulationStarted = true;
+            bool hadControls = CanControlProgram;
             Status previousStatus = status;
             UpdateActivation();
-            if (previousStatus != status && (status == Status.ResearchQueued || BindingNeedsRelease))
+            if (hadControls != CanControlProgram ||
+                previousStatus != status && (status == Status.ResearchQueued || BindingNeedsRelease))
                 RefreshSelectedDetails();
         }
 
-        internal static string GetTargetName(Geyser geyser)
+        internal static string GetTargetName(KPrefabID feature)
         {
-            return STRINGS.UI.StripLinkFormatting(geyser.GetProperName());
+            return STRINGS.UI.StripLinkFormatting(feature.GetProperName());
         }
 
-        internal void GetTargetChoices(List<Geyser> choices)
+        internal void GetTargetChoices(List<KPrefabID> choices)
         {
             // Reconcile this station while paused. Other stations' saved targets are already reserved by ID.
             UpdateActivation();
@@ -153,16 +167,18 @@ namespace OniSuperGeotuner
             int world = ClusterUtil.GetMyWorldId(gameObject);
             foreach (var geyser in Components.Geysers.GetItems(world))
             {
-                if (IsEligible(geyser, world) &&
-                    !SuperTuningRuntime.IsOwnedByAnother(this, geyser) &&
-                    ActivationMaterials.TryGet(geyser, out _, out _))
-                    choices.Add(geyser);
+                if (geyser != null)
+                    choices.Add(geyser.GetComponent<KPrefabID>());
             }
-
+            NativeFeatureTuning.CollectTargets(world, choices);
+            choices.RemoveAll(candidate => !IsEligible(candidate, world) ||
+                !SuperTuningRuntime.IsAvailableFor(candidate) ||
+                SuperTuningRuntime.IsOwnedByAnother(this, candidate) ||
+                !ActivationMaterials.TryGet(candidate, out _, out _));
             choices.Sort((left, right) => Grid.PosToCell(left).CompareTo(Grid.PosToCell(right)));
         }
 
-        internal bool TrySelectTarget(Geyser next)
+        internal bool TrySelectTarget(KPrefabID next)
         {
             if (next == null)
                 return false;
@@ -178,31 +194,33 @@ namespace OniSuperGeotuner
             return true;
         }
 
-        internal bool CanLocateTarget(Geyser geyser)
+        internal bool CanLocateTarget(KPrefabID feature)
         {
             var cluster = ClusterManager.Instance;
-            return cluster != null && ReferenceEquals(geyser, PreviewTarget) &&
-                cluster.activeWorldId == ClusterUtil.GetMyWorldId(gameObject) && IsEligible(geyser, cluster.activeWorldId);
+            return cluster != null && ReferenceEquals(feature, PreviewTarget) &&
+                cluster.activeWorldId == ClusterUtil.GetMyWorldId(gameObject) && IsEligible(feature, cluster.activeWorldId);
         }
 
         internal void ChangeMode()
         {
+            if (activated)
+                return;
             mode = mode == SuperTuneMode.Overdrive ? SuperTuneMode.Steady : SuperTuneMode.Overdrive;
             UpdateActivation();
         }
 
         internal void ReleaseBinding()
         {
-            if (CanReleaseBinding)
-                SetTarget(null);
+            if (CanReleaseBinding && SetTarget(null))
+                RefreshSelectedDetails();
         }
 
         internal string DescribeProjectedFlow()
         {
             var selected = PreviewTarget;
-            return selected != null && SuperTuningRuntime.TryGetProjectedFlow(selected, mode, out float rate)
-                ? $"预计连续流量 {rate:0.###} 千克/秒"
-                : "选择一座已分析的间歇泉可查看预计流量。";
+            return selected != null && SuperTuningRuntime.TryGetProjectedFlow(selected, this, out float rate)
+                ? $"喷发流量 {rate:0.###} 千克/秒 · 计划平均 {ProgramAverage(rate):0.###} 千克/秒"
+                : "选择一个可用的调谐目标以查看产量。";
         }
 
         internal string DescribeReceipt()
@@ -210,13 +228,14 @@ namespace OniSuperGeotuner
             return paidMaterial.IsValid ? $"已一次性交付 {paidMass:0.##} 千克{GetMaterialName(paidMaterial)}。" : string.Empty;
         }
 
-        private bool SetTarget(Geyser next)
+        private bool SetTarget(KPrefabID next)
         {
             if (next != null)
             {
                 if (!CanSelectTarget || !IsEligible(next, ClusterUtil.GetMyWorldId(gameObject)) ||
+                    !SuperTuningRuntime.IsAvailableFor(next) ||
                     !ActivationMaterials.TryGet(next, out _, out _) ||
-                    !SuperTuningRuntime.Refresh(this, next, mode, false))
+                    !SuperTuningRuntime.Refresh(this, next, false))
                     return false;
             }
             else
@@ -232,7 +251,12 @@ namespace OniSuperGeotuner
             paidMaterial = Tag.Invalid;
             paidMass = 0f;
             bindingIssue = BindingIssue.None;
-            target.Set(next);
+            featureTarget.Set(next);
+            target.Set(next == null ? null : next.GetComponent<Geyser>());
+            targetInstanceId = next == null ? -1 : next.InstanceID;
+            legacyBinding = false;
+            ResetProgram();
+            DiscardSpawnBinding();
             hasTargetReference = next != null;
             UpdateActivation();
             if (targetDisplay != null)
@@ -242,24 +266,32 @@ namespace OniSuperGeotuner
             return true;
         }
 
-        private static bool IsEligible(Geyser geyser, int world)
+        private static bool IsEligible(KPrefabID feature, int world)
         {
-            if (geyser == null || ClusterUtil.GetMyWorldId(geyser.gameObject) != world)
+            if (feature == null || feature.pendingDestruction || ClusterUtil.GetMyWorldId(feature.gameObject) != world)
                 return false;
-            var study = geyser.GetComponent<Studyable>();
+            if (feature.GetComponent<Geyser>() == null)
+                return NativeFeatureTuning.IsEligible(feature);
+            var study = feature.GetComponent<Studyable>();
             return study != null && study.Studied;
         }
 
         private void UpdateActivation()
         {
-            // Ref.Get clears a missing native ID, so remember that it existed before resolving.
+            // Ref.Get clears a missing ID. The tracker allows already-paid bindings to resolve after spawn.
             bool hadBinding = CanReleaseBinding;
-            Geyser selected = BindingNeedsRelease ? null : Target;
-            Geyser eligible = IsEligible(selected, ClusterUtil.GetMyWorldId(gameObject))
+            KPrefabID selected = BindingNeedsRelease ? null : Target;
+            KPrefabID eligible = IsEligible(selected, ClusterUtil.GetMyWorldId(gameObject))
                 ? selected
                 : null;
-            if (eligible == null && hadBinding && !BindingNeedsRelease)
+            if (eligible == null && hadBinding && !BindingNeedsRelease &&
+                (selected != null || simulationStarted || spawnBindingId < 0))
                 bindingIssue = BindingIssue.Missing;
+            if (eligible != null && legacyBinding)
+            {
+                featureTarget.Set(eligible);
+                legacyBinding = false;
+            }
 
             if (!ReferenceEquals(trackedTarget, eligible))
             {
@@ -276,11 +308,15 @@ namespace OniSuperGeotuner
                 ReturnUnneededMaterials();
             }
 
-            bool ready = eligible != null && activated && operational.IsOperational;
-            ownsTarget = SuperTuningRuntime.Refresh(this, eligible, mode, ready);
+            bool runtimeAvailable = eligible != null && SuperTuningRuntime.IsAvailableFor(eligible);
+            bool ready = runtimeAvailable && activated && operational.IsOperational &&
+                !SuperTuningRuntime.IsOwnedByAnother(this, eligible);
+            AdvanceProgram(ready);
+            ownsTarget = SuperTuningRuntime.Refresh(this, eligible, ready);
             if (!ownsTarget && SuperTuningRuntime.IsOwnedByAnother(this, eligible))
                 bindingIssue = BindingIssue.Contested;
-            DiscardSpawnBinding();
+            if (eligible != null || BindingNeedsRelease || !hadBinding)
+                DiscardSpawnBinding();
             ConfigureDelivery(ownsTarget && !activated && materialMass > 0f);
             Status pending = !activated && ownsTarget ? GetPendingStatus(eligible) : Status.NoTarget;
             UpdateResearchChore(eligible, pending == Status.ResearchQueued);
@@ -290,15 +326,15 @@ namespace OniSuperGeotuner
             UpdatePowerRating(commissioned);
             operational.SetActive(emitting || researching);
             UpdateAnimation(emitting);
-            targetStatus.Update(commissioned ? eligible : null, mode, operational.IsOperational, emitting);
+            targetStatus.Update(commissioned ? eligible : null, ready, emitting);
 
             if (bindingIssue == BindingIssue.Contested)
                 SetStatus(Status.Taken);
             else if (bindingIssue == BindingIssue.Missing)
                 SetStatus(Status.MissingTarget);
             else if (eligible == null)
-                SetStatus(Status.NoTarget);
-            else if (!SuperTuningRuntime.IsAvailable)
+                SetStatus(spawnBindingId >= 0 ? Status.RestoringTarget : Status.NoTarget);
+            else if (!runtimeAvailable)
                 SetStatus(Status.RuntimeUnavailable);
             else if (!ownsTarget)
                 SetStatus(Status.Taken);
@@ -306,6 +342,8 @@ namespace OniSuperGeotuner
                 SetStatus(researching ? Status.Researching : pending);
             else if (!operational.IsOperational)
                 SetStatus(Status.NoPower);
+            else if (!ProgramWantsEmission)
+                SetStatus(Status.Resting);
             else
                 SetStatus(emitting ? Status.Emitting : Status.WaitingToEmit);
         }
@@ -325,7 +363,7 @@ namespace OniSuperGeotuner
             spawnBindingId = -1;
         }
 
-        private Status GetPendingStatus(Geyser selected)
+        private Status GetPendingStatus(KPrefabID selected)
         {
             if (materialMass <= 0f)
                 return Status.UnavailableMaterial;
@@ -336,7 +374,7 @@ namespace OniSuperGeotuner
             return operational.IsOperational ? Status.ResearchQueued : Status.WaitingToResearch;
         }
 
-        private void UpdateResearchChore(Geyser selected, bool canResearch)
+        private void UpdateResearchChore(KPrefabID selected, bool canResearch)
         {
             if (researchChore != null && (!canResearch || !ReferenceEquals(researchTarget, selected) ||
                 researchChore.isComplete || !researchChore.IsValid()))
@@ -372,14 +410,14 @@ namespace OniSuperGeotuner
             if (!ReferenceEquals(completed, researchChore) || !completed.isComplete)
                 return;
 
-            Geyser selected = researchTarget;
+            KPrefabID selected = researchTarget;
             researchChore = null;
             researchTarget = null;
             researchWorkable.SetShouldShowSkillPerkStatusItem(false);
             if (activated || BindingNeedsRelease || !IsEligible(selected, ClusterUtil.GetMyWorldId(gameObject)) ||
                 !ReferenceEquals(selected, Target) ||
                 GetPendingStatus(selected) != Status.ResearchQueued ||
-                !SuperTuningRuntime.IsAvailable || !SuperTuningRuntime.IsBoundTo(this, selected))
+                !SuperTuningRuntime.IsAvailableFor(selected) || !SuperTuningRuntime.IsBoundTo(this, selected))
                 return;
 
             // Stop the fetch job before storage changes, so spending cannot order another batch.
@@ -390,7 +428,7 @@ namespace OniSuperGeotuner
             paidMass = receiptMass;
             activated = true;
             // The simulation tick starts emission after the native worker has finished its chore.
-            targetStatus.Update(selected, mode, operational.IsOperational, false);
+            targetStatus.Update(selected, operational.IsOperational, false);
             RefreshSelectedDetails();
         }
 
@@ -427,11 +465,12 @@ namespace OniSuperGeotuner
         {
             if (!operational.IsOperational)
             {
+                AdvanceProgram(false);
                 CancelResearch();
                 SuperTuningRuntime.Suspend(this);
                 operational.SetActive(false);
                 UpdateAnimation(false);
-                targetStatus.Update(activated ? PreviewTarget : null, mode, false, false);
+                targetStatus.Update(activated ? PreviewTarget : null, false, false);
             }
         }
 
@@ -465,9 +504,9 @@ namespace OniSuperGeotuner
             return tag.IsValid ? STRINGS.UI.StripLinkFormatting(TagManager.GetProperName(tag)) : string.Empty;
         }
 
-        private bool HasUsableFlow(Geyser selected)
+        private bool HasUsableFlow(KPrefabID selected)
         {
-            return selected != null && SuperTuningRuntime.TryGetProjectedFlow(selected, mode, out _);
+            return selected != null && SuperTuningRuntime.TryGetProjectedFlow(selected, this, out _);
         }
 
         private static StatusItem CreateStatusItem()
@@ -495,6 +534,7 @@ namespace OniSuperGeotuner
             switch (status)
             {
                 case Status.MissingTarget: return "超级调谐 · 原目标已失效，请解除旧绑定后重新选择";
+                case Status.RestoringTarget: return "超级调谐 · 正在恢复已保存的目标";
                 case Status.Taken: return "超级调谐 · 目标已被另一台调谐仪绑定，请解除冲突绑定后重新选择";
                 case Status.RuntimeUnavailable: return "超级调谐 · 当前游戏版本的喷发控制不可用";
                 case Status.UnavailableMaterial: return "超级调谐 · 此目标没有可交付的激活材料";
@@ -504,9 +544,10 @@ namespace OniSuperGeotuner
                 case Status.ResearchQueued: return "超级调谐 · 等待具备实地研究技能的复制人";
                 case Status.Researching: return "超级调谐 · 正在编写调谐数据";
                 case Status.NoPower: return "超级调谐 · 已激活，等待供电或设施启用";
-                case Status.Emitting: return $"超级调谐 · {ModeName}喷发中";
-                case Status.WaitingToEmit: return $"超级调谐 · {ModeName}待喷发（检查出口压力）";
-                default: return "超级调谐 · 请选择已分析的间歇泉";
+                case Status.Emitting: return "超级调谐 · 出料中";
+                case Status.Resting: return ProgramManualHold ? "超级调谐 · 手动休眠" : "超级调谐 · 休眠中";
+                case Status.WaitingToEmit: return "超级调谐 · 等待目标出料";
+                default: return "超级调谐 · 请选择调谐目标";
             }
         }
     }

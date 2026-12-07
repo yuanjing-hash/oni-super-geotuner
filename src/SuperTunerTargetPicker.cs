@@ -8,22 +8,24 @@ namespace OniSuperGeotuner
 {
     public sealed class SuperTunerTargetPicker : KScreen
     {
-        private const float RowHeight = 38f;
+        private const float RowHeight = 32f;
+        private const float PanelHeight = 270f;
         private const float DoubleClickSeconds = 0.4f;
-        private static readonly Color32 PanelColor = new Color32(38, 42, 55, 255);
-        private static readonly Color32 ButtonColor = new Color32(61, 68, 87, 255);
-        private static readonly Color32 SelectedColor = new Color32(46, 105, 117, 255);
+        private static readonly Color32 ButtonColor = new Color32(217, 220, 226, 255);
+        private static readonly Color32 SelectedColor = new Color32(177, 201, 202, 255);
+        private static readonly Color32 FallbackText = new Color32(39, 43, 53, 255);
         private static SuperTunerTargetPicker template;
         private static SuperTunerTargetPicker current;
 
-        private readonly List<Geyser> choices = new List<Geyser>();
+        private readonly List<KPrefabID> choices = new List<KPrefabID>();
         private readonly List<TargetRow> rows = new List<TargetRow>();
         private SuperTuner tuner;
         private bool canChoose;
         private RectTransform rowContainer;
+        private GameObject nativeRowPrefab;
         private Button locate;
         private TextMeshProUGUI hint;
-        private Geyser lastClick;
+        private KPrefabID lastClick;
         private float lastClickTime;
 
         internal static void Toggle(SuperTuner station)
@@ -82,7 +84,7 @@ namespace OniSuperGeotuner
             lastClick = null;
             choices.Clear();
             foreach (var row in rows)
-                row.Geyser = null;
+                row.Target = null;
         }
 
         public override void OnKeyDown(KButtonEvent e)
@@ -108,12 +110,12 @@ namespace OniSuperGeotuner
                 gameObject.SetActive(false);
         }
 
-        private void ClickTarget(Geyser geyser)
+        private void ClickTarget(KPrefabID target, bool locateImmediately = false)
         {
             if (!HasCurrentStation())
                 return;
 
-            if (!tuner.TrySelectTarget(geyser))
+            if (!tuner.TrySelectTarget(target))
             {
                 RefreshRows();
                 hint.text = "这个目标已不可用";
@@ -125,8 +127,8 @@ namespace OniSuperGeotuner
 
             // Touch-generated clicks can arrive without a native click count.
             float now = Time.unscaledTime;
-            bool doubleClick = ReferenceEquals(lastClick, geyser) && now - lastClickTime <= DoubleClickSeconds;
-            lastClick = doubleClick ? null : geyser;
+            bool doubleClick = locateImmediately || ReferenceEquals(lastClick, target) && now - lastClickTime <= DoubleClickSeconds;
+            lastClick = doubleClick ? null : target;
             lastClickTime = now;
             RefreshSelection();
             if (doubleClick)
@@ -137,9 +139,9 @@ namespace OniSuperGeotuner
         {
             if (!HasCurrentStation())
                 return;
-            var geyser = tuner.PreviewTarget;
-            if (tuner.CanLocateTarget(geyser) && CameraController.Instance != null)
-                GameUtil.FocusCamera(geyser.transform.position, 2f, true, true);
+            var target = tuner.PreviewTarget;
+            if (tuner.CanLocateTarget(target) && CameraController.Instance != null)
+                GameUtil.FocusCamera(target.transform.position, 2f, true, true);
         }
 
         private void RefreshRows()
@@ -153,8 +155,10 @@ namespace OniSuperGeotuner
             for (int i = 0; i < rows.Count; ++i)
             {
                 var row = rows[i];
-                row.Geyser = i < choices.Count ? choices[i] : null;
-                row.Button.gameObject.SetActive(row.Geyser != null);
+                KPrefabID target = i < choices.Count ? choices[i] : null;
+                if (!ReferenceEquals(row.Target, target))
+                    row.SetTarget(target);
+                row.Root.SetActive(target != null);
             }
 
             rowContainer.sizeDelta = new Vector2(0f, RowHeight * choices.Count);
@@ -167,16 +171,16 @@ namespace OniSuperGeotuner
             var selected = tuner.PreviewTarget;
             foreach (var row in rows)
             {
-                if (row.Geyser == null)
+                if (row.Target == null)
                     continue;
-                bool chosen = ReferenceEquals(row.Geyser, selected);
-                row.Button.image.color = chosen ? SelectedColor : ButtonColor;
-                row.Label.text = SuperTuner.GetTargetName(row.Geyser) + (chosen ? " · 已选" : string.Empty);
+                bool chosen = ReferenceEquals(row.Target, selected);
+                row.ApplySelection(chosen);
+                row.Label.text = SuperTuner.GetTargetName(row.Target);
             }
 
             locate.interactable = selected != null;
-            hint.text = choices.Count == 0 ? "这颗星球没有可用的已分析间歇泉"
-                : canChoose ? "双击目标可定位" : "已完成调谐 · 解除绑定后可更换";
+            hint.text = choices.Count == 0 ? "这颗星球没有可用的调谐目标"
+                : canChoose ? "双击定位" : "已绑定";
         }
 
         private void BuildControls()
@@ -186,27 +190,26 @@ namespace OniSuperGeotuner
             frame.anchorMax = Vector2.one;
             frame.pivot = new Vector2(0.5f, 1f);
             frame.anchoredPosition = Vector2.zero;
-            frame.sizeDelta = new Vector2(0f, 354f);
+            frame.sizeDelta = new Vector2(0f, PanelHeight);
             var layout = gameObject.AddComponent<LayoutElement>();
-            layout.minHeight = 200f;
-            layout.preferredHeight = 354f;
+            layout.minHeight = 176f;
+            layout.preferredHeight = PanelHeight;
             ConsumeMouseScroll = true;
+            nativeRowPrefab = FindNativeRowPrefab(DetailsScreen.Instance);
 
             var panel = CreateRect(frame, "Target controls");
             Stretch(panel, 0, 0, 0, 0);
-            panel.gameObject.AddComponent<Image>().color = PanelColor;
-
             var close = MakeButton(panel, "关闭", Close, out _);
-            Place(close.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-8f, -8f), new Vector2(62f, 32f));
+            Place(close.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-5f, 4f), new Vector2(48f, 29f));
 
-            locate = MakeButton(panel, "定位已选目标", LocateSelected, out _);
-            Place(locate.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(8f, -8f), new Vector2(112f, 32f));
+            locate = MakeButton(panel, "定位", LocateSelected, out _);
+            Place(locate.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-58f, 4f), new Vector2(48f, 29f));
 
             var view = CreateRect(panel, "Target list viewport");
-            Stretch(view, 8, 32, 8, 48);
-            view.gameObject.AddComponent<Image>().color = PanelColor;
+            Stretch(view, 5, 37, 5, 4);
+            view.gameObject.AddComponent<Image>().color = Color.clear;
             view.gameObject.AddComponent<RectMask2D>();
             rowContainer = CreateRect(view, "Target rows");
             rowContainer.anchorMin = new Vector2(0f, 1f);
@@ -225,26 +228,79 @@ namespace OniSuperGeotuner
             scroll.movementType = ScrollRect.MovementType.Clamped;
 
             hint = MakeLabel(panel);
+            hint.alignment = TextAlignmentOptions.MidlineLeft;
             hint.rectTransform.anchorMin = Vector2.zero;
             hint.rectTransform.anchorMax = new Vector2(1f, 0f);
             hint.rectTransform.offsetMin = new Vector2(8f, 4f);
-            hint.rectTransform.offsetMax = new Vector2(-8f, 28f);
-            hint.color = new Color32(201, 210, 221, 255);
+            hint.rectTransform.offsetMax = new Vector2(-111f, 33f);
         }
 
         private void AddRow(int index)
         {
-            var row = new TargetRow();
-            row.Button = MakeButton(rowContainer, string.Empty, () => ClickTarget(row.Geyser), out row.Label);
+            var row = TryMakeNativeRow() ?? new TargetRow();
+            if (row.Root == null)
+            {
+                row.Button = MakeButton(rowContainer, string.Empty, () => ClickTarget(row.Target), out row.Label);
+                row.Root = row.Button.gameObject;
+                Stretch(row.Label.rectTransform, 8, 0, 6, 0);
+            }
             row.Label.alignment = TextAlignmentOptions.MidlineLeft;
-            Stretch(row.Label.rectTransform, 10, 0, 8, 0);
-            var rect = row.Button.GetComponent<RectTransform>();
+            var rect = (RectTransform)row.Root.transform;
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = Vector2.one;
             rect.pivot = new Vector2(0.5f, 1f);
             rect.anchoredPosition = new Vector2(0f, -index * RowHeight);
-            rect.sizeDelta = new Vector2(0f, RowHeight - 3f);
+            rect.sizeDelta = new Vector2(0f, RowHeight - 2f);
             rows.Add(row);
+        }
+
+        private static GameObject FindNativeRowPrefab(DetailsScreen details)
+        {
+            if (details == null)
+                return null;
+            for (int i = 0; i < details.SideScreensCount; i++)
+            {
+                var existing = details.GetSideScreen(i);
+                var geotuner = existing.screenPrefab as GeoTunerSideScreen ?? existing.screenInstance as GeoTunerSideScreen;
+                if (geotuner != null && geotuner.rowPrefab != null)
+                    return geotuner.rowPrefab;
+            }
+            return null;
+        }
+
+        private TargetRow TryMakeNativeRow()
+        {
+            if (nativeRowPrefab == null)
+                return null;
+            var item = Util.KInstantiateUI(nativeRowPrefab, rowContainer.gameObject, true);
+            var hierarchy = item.GetComponent<HierarchyReferences>();
+            var toggle = item.GetComponent<MultiToggle>();
+            var label = hierarchy?.TryGetReference<LocText>("label");
+            if (label == null || toggle == null)
+            {
+                item.SetActive(false);
+                Destroy(item);
+                return null;
+            }
+
+            var amount = hierarchy.TryGetReference<LocText>("amount");
+            if (amount != null)
+                amount.transform.parent.gameObject.SetActive(false);
+            label.fontSize = Mathf.Min(label.fontSize, 14f);
+            var row = new TargetRow
+            {
+                Root = item,
+                Toggle = toggle,
+                Label = label,
+                Icon = hierarchy.TryGetReference<Image>("icon")
+            };
+            toggle.onClick = () => ClickTarget(row.Target);
+            toggle.onDoubleClick = () =>
+            {
+                ClickTarget(row.Target, true);
+                return true;
+            };
+            return row;
         }
 
         private static Button MakeButton(RectTransform parent, string text, System.Action action, out TextMeshProUGUI label)
@@ -267,6 +323,7 @@ namespace OniSuperGeotuner
             if (Localization.FontAsset != null)
                 label.font = Localization.FontAsset;
             label.fontSize = 14f;
+            label.color = FallbackText;
             label.alignment = TextAlignmentOptions.Center;
             label.textWrappingMode = TextWrappingModes.NoWrap;
             label.overflowMode = TextOverflowModes.Ellipsis;
@@ -301,9 +358,30 @@ namespace OniSuperGeotuner
 
         private sealed class TargetRow
         {
-            internal Geyser Geyser;
+            internal KPrefabID Target;
+            internal GameObject Root;
+            internal MultiToggle Toggle;
             internal Button Button;
             internal TextMeshProUGUI Label;
+            internal Image Icon;
+
+            internal void SetTarget(KPrefabID next)
+            {
+                Target = next;
+                if (Icon == null)
+                    return;
+                var sprite = next == null ? null : Def.GetUISprite(next.gameObject, "ui", false).first;
+                Icon.sprite = sprite;
+                Icon.gameObject.SetActive(sprite != null);
+            }
+
+            internal void ApplySelection(bool selected)
+            {
+                if (Toggle != null)
+                    Toggle.ChangeState(selected ? 1 : 0);
+                else
+                    Button.image.color = selected ? SelectedColor : ButtonColor;
+            }
         }
     }
 }

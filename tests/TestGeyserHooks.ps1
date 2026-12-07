@@ -69,6 +69,37 @@ foreach ($name in 'GetMaxPressure', 'GetTemperature', 'GetElement', 'GetDiseaseI
 }
 Write-Output 'PASS: actual game eruption timer and emitter rewrites preserve native pressure, animation state, and other wait transitions.'
 
+$calendarPatch = $runtime.GetNestedType('NativeCalendarPatch', $typeFlags).GetMethod('Transpiler', $methodFlags)
+$alter = [HarmonyLib.AccessTools]::DeclaredMethod([Geyser], 'AlterTime')
+$vanilla = $read.Invoke($null, @($alter, $null))
+$calendarResult = Apply-Transpiler $calendarPatch $vanilla
+$calendarCalls = @($calendarResult | Where-Object { $_.operand -is [Reflection.MethodInfo] -and
+    $_.operand.Name -eq 'SelectNativeCalendarState' })
+if ($calendarCalls.Count -ne 6 -or $calendarResult.Count -ne $vanilla.Count + 6 -or
+    @($calendarResult | Where-Object { $_.operand -is [Reflection.MethodInfo] -and $_.operand.Name -eq 'set_timeShift' }).Count -ne 1) {
+    throw 'Only the six state-routing calls may change; native time offset must still be written.'
+}
+
+$collectPatch = $runtime.GetNestedType('EffectiveDescriptorPatch', $typeFlags).GetMethod('Transpiler', $methodFlags)
+$collect = [HarmonyLib.AccessTools]::DeclaredMethod([Geyser], 'CollectDescriptors')
+$vanilla = $read.Invoke($null, @($collect, $null))
+$effects = Apply-Transpiler $collectPatch $vanilla
+$effective = @($effects | Where-Object { $_.operand -is [Reflection.MethodInfo] -and $_.operand.Name -eq 'GetEffectiveRate' })
+$natural = @($effects | Where-Object { $_.operand -is [Reflection.MethodInfo] -and $_.operand.Name -eq 'AddNaturalEffect' })
+if ($effects.Count -ne $vanilla.Count + 5 -or $effective.Count -ne 1 -or $natural.Count -ne 4 -or
+    @($effects | Where-Object { $_.operand -is [Reflection.MethodInfo] -and $_.operand.Name -eq 'GetTemperature' }).Count -ne 1) {
+    throw 'The Effects panel must preserve native production and temperature, changing exactly the four calendar and average rows.'
+}
+
+$rest = $runtime.GetNestedType('ControlledRestPatch', $typeFlags).GetMethod('Postfix', $methodFlags)
+$restCalls = @($read.Invoke($null, @($rest, $null)) | Where-Object { $_.operand -is [Reflection.MethodInfo] } |
+    ForEach-Object { $_.operand.Name })
+if ($restCalls -notcontains 'BindState' -or $restCalls -notcontains 'PlayAnim' -or
+    $restCalls -notcontains 'ToggleMainStatusItem' -or $restCalls -contains 'ScheduleGoTo') {
+    throw 'The controlled rest state must have the native dormant presentation without a separate calendar.'
+}
+Write-Output 'PASS: active-program timing and Effects panel use scoped native call sites, with a timer-free rest state.'
+
 $saveMethod = $savePatch.GetMethod('TargetMethod', $methodFlags).Invoke($null, @())
 $originalSave = $read.Invoke($null, @($saveMethod, $null))
 $saveResult = Apply-Transpiler $savePatch.GetMethod('Transpiler', $methodFlags) $originalSave
@@ -167,9 +198,6 @@ function New-FixtureObject([Type]$type) {
 }
 
 $tuner = $assembly.GetType('OniSuperGeotuner.SuperTuner', $true)
-$modeType = $assembly.GetType('OniSuperGeotuner.SuperTuneMode', $true)
-$steady = [Enum]::Parse($modeType, 'Steady')
-$overdrive = [Enum]::Parse($modeType, 'Overdrive')
 $refresh = $runtime.GetMethod('Refresh', $methodFlags)
 $isBound = $runtime.GetMethod('IsBoundTo', $methodFlags)
 $release = $runtime.GetMethod('Release', $methodFlags)
@@ -178,13 +206,16 @@ $reserve = $runtime.GetMethod('TryReserve', $methodFlags)
 $getSavedId = $runtime.GetMethod('GetSavedTargetId', $methodFlags)
 $stageSpawn = $runtime.GetMethod('RegisterSpawnBinding', $methodFlags)
 $discardSpawn = $runtime.GetMethod('DiscardSpawnBinding', $methodFlags)
-$cleanup = $runtime.GetNestedType('GeyserCleanupPatch', $typeFlags).GetMethod('Prefix', $methodFlags)
+$cleanup = $runtime.GetNestedType('TargetCleanupPatch', $typeFlags).GetMethod('Prefix', $methodFlags)
 # The actual game sets this when it initializes the patched state machine.
 $runtime.GetField('eruptionHookInstalled', $methodFlags).SetValue($null, $true)
 $first = New-FixtureObject $tuner
 $second = New-FixtureObject $tuner
-$sourceA = New-FixtureObject ([Geyser])
-$sourceB = New-FixtureObject ([Geyser])
+$sourceA = New-FixtureObject ([KPrefabID])
+$sourceB = New-FixtureObject ([KPrefabID])
+if ([object]::ReferenceEquals($sourceA, $sourceB) -or ![object]::Equals($sourceA, $sourceB)) {
+    throw 'The target fixture must exercise two different objects with a shared native prefab tag.'
+}
 
 $buildingSpawn = $read.Invoke($null, @($tuner.GetMethod('OnSpawn', $stateFlags), $null))
 $spawnCalls = @($buildingSpawn | Where-Object { $_.operand -is [Reflection.MethodInfo] } | ForEach-Object { $_.operand.Name })
@@ -202,9 +233,14 @@ if ($refreshCalls -notcontains 'GetSpawnTargetId' -or $refreshCalls -notcontains
 $unresolved = [Ref[Geyser]]::new()
 $rawId = $unresolved.GetType().GetField('id', $stateFlags)
 $rawId.SetValue($unresolved, 101)
-$savedId = $getSavedId.Invoke($null, @($unresolved))
-if ($savedId -ne 101 -or $rawId.GetValue($unresolved) -ne 101) {
-    throw 'Reading a saved target must preserve an unresolved native ID.'
+$savedId = $getSavedId.MakeGenericMethod([type[]]@([Geyser])).Invoke($null, @($unresolved))
+$featureRef = [Ref[KPrefabID]]::new()
+$featureId = $featureRef.GetType().GetField('id', $stateFlags)
+$featureId.SetValue($featureRef, 321)
+$resolvedFeatureId = $getSavedId.MakeGenericMethod([type[]]@([KPrefabID])).Invoke($null, @($featureRef))
+if ($savedId -ne 101 -or $rawId.GetValue($unresolved) -ne 101 -or
+    $resolvedFeatureId -ne 321 -or $featureId.GetValue($featureRef) -ne 321) {
+    throw 'Reading a legacy or new target reference must preserve its unresolved native ID.'
 }
 # Station one loaded a saved binding, but neither station has simulated a frame yet.
 $stageSpawn.Invoke($null, @($first, $savedId)) | Out-Null
@@ -234,31 +270,31 @@ if (!$reserve.Invoke($null, @($second, $sourceB, 102, $null))) {
 $release.Invoke($null, @($second)) | Out-Null
 Write-Output 'PASS: loading while paused reserves saved target IDs before the first simulation tick and releases them on reconciliation or cleanup.'
 
-if (!$refresh.Invoke($null, @($first, $sourceA, $steady, $false)) -or
-    $refresh.Invoke($null, @($second, $sourceA, $overdrive, $false))) {
+if (!$reserve.Invoke($null, @($first, $sourceA, 101, $null)) -or
+    $reserve.Invoke($null, @($second, $sourceA, 101, $null))) {
     throw 'An unpaid target must be reserved by only one station.'
 }
 $suspend.Invoke($null, @($first)) | Out-Null
-if (!$refresh.Invoke($null, @($first, $sourceA, $overdrive, $false)) -or
-    $refresh.Invoke($null, @($second, $sourceA, $steady, $false)) -or
+if (!$reserve.Invoke($null, @($first, $sourceA, 101, $null)) -or
+    $reserve.Invoke($null, @($second, $sourceA, 101, $null)) -or
     !$isBound.Invoke($null, @($first, $sourceA))) {
     throw 'A mode change or power interruption lost an exclusive reservation.'
 }
-if (!$refresh.Invoke($null, @($second, $sourceB, $steady, $false)) -or
-    $refresh.Invoke($null, @($second, $sourceA, $steady, $false)) -or
+if (!$reserve.Invoke($null, @($second, $sourceB, 102, $null)) -or
+    $reserve.Invoke($null, @($second, $sourceA, 101, $null)) -or
     !$isBound.Invoke($null, @($second, $sourceB))) {
     throw 'A failed retarget must preserve the prior station reservation.'
 }
 $release.Invoke($null, @($first)) | Out-Null
-if (!$refresh.Invoke($null, @($second, $sourceA, $steady, $false)) -or
+if (!$reserve.Invoke($null, @($second, $sourceA, 101, $null)) -or
     $isBound.Invoke($null, @($second, $sourceB)) -or
-    !$refresh.Invoke($null, @($first, $sourceB, $steady, $false))) {
+    !$reserve.Invoke($null, @($first, $sourceB, 102, $null))) {
     throw 'A release and successful retarget must both make old targets available again.'
 }
 $cleanup.Invoke($null, @($sourceA)) | Out-Null
-$replacement = New-FixtureObject ([Geyser])
+$replacement = New-FixtureObject ([KPrefabID])
 if ($isBound.Invoke($null, @($second, $sourceA)) -or $isBound.Invoke($null, @($second, $replacement)) -or
-    !$refresh.Invoke($null, @($first, $replacement, $steady, $false))) {
+    !$reserve.Invoke($null, @($first, $replacement, 103, $null))) {
     throw 'The removal of a geyser must clear its ownership and leave a new entity independently available.'
 }
 Write-Output 'PASS: exclusive reservation, mode/power pause, duplicate claims, atomic retarget, explicit release, and replacement identity.'

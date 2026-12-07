@@ -11,7 +11,8 @@ $mod = [Mono.Cecil.AssemblyDefinition]::ReadAssembly((Resolve-Path -LiteralPath 
 
 function Find-Call($method, [string]$name) {
     $method.Body.Instructions | Where-Object {
-        $_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.FullName -like "*$name"
+        $_.Operand -is [Mono.Cecil.MethodReference] -and
+            $_.Operand.FullName.EndsWith($name, [StringComparison]::Ordinal)
     } | Select-Object -First 1
 }
 
@@ -32,16 +33,28 @@ try {
     }
 
     $choices = $tuner.Methods | Where-Object Name -eq 'GetTargetChoices'
-    if (!(Find-Call $choices '::IsEligible(Geyser,System.Int32)') -or
-        !(Find-Call $choices '::IsOwnedByAnother(OniSuperGeotuner.SuperTuner,Geyser)') -or
-        !(Find-Call $choices '::TryGet(Geyser,Tag&,System.Single&)')) {
+    $filter = $choices.Body.Instructions | Where-Object {
+        $_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -like '<GetTargetChoices>*' -and
+        $_.Operand.ReturnType.FullName -eq 'System.Boolean'
+    } | ForEach-Object { $_.Operand.Resolve() } | Select-Object -First 1
+    if (!$filter -or !(Find-Call $choices '::GetItems(System.Int32)') -or
+        !(Find-Call $choices 'NativeFeatureTuning::CollectTargets(System.Int32,System.Collections.Generic.List`1<KPrefabID>)') -or
+        !(Find-Call $filter '::IsEligible(KPrefabID,System.Int32)') -or
+        !(Find-Call $filter '::IsOwnedByAnother(OniSuperGeotuner.SuperTuner,KPrefabID)') -or
+        !(Find-Call $filter '::TryGet(KPrefabID,Tag&,System.Single&)')) {
         throw 'Target enumeration bypasses the existing world, ownership or material checks.'
+    }
+
+    $resolve = $tuner.Methods | Where-Object Name -eq 'get_Target'
+    if (!(Find-Call $resolve 'KPrefabIDTracker::GetInstance(System.Int32)') -or
+        ($resolve.Body.Instructions | Where-Object { $_.Operand.DeclaringType.Name -like 'Ref*' })) {
+        throw 'A target must resolve by its instance ID without clearing pending native save references.'
     }
 
     $select = $tuner.Methods | Where-Object Name -eq 'TrySelectTarget'
     $current = Find-Call $select 'OniSuperGeotuner.SuperTuner::get_PreviewTarget()'
     $comparison = $current.Next
-    $change = Find-Call $select 'OniSuperGeotuner.SuperTuner::SetTarget(Geyser)'
+    $change = Find-Call $select 'OniSuperGeotuner.SuperTuner::SetTarget(KPrefabID)'
     if (!$current -or !$change -or $comparison.Offset -ge $change.Offset -or
         $comparison.OpCode.Code -notin 'Bne_Un', 'Bne_Un_S' -or
         $comparison.Next.OpCode.Code -ne 'Ldc_I4_1' -or $comparison.Next.Next.OpCode.Code -ne 'Ret') {
@@ -49,7 +62,7 @@ try {
     }
 
     $click = $picker.Methods | Where-Object Name -eq 'ClickTarget'
-    if (!(Find-Call $click '::TrySelectTarget(Geyser)') -or
+    if (!(Find-Call $click '::TrySelectTarget(KPrefabID)') -or
         !(Find-Call $click 'UnityEngine.Time::get_unscaledTime()') -or !(Find-Call $click '::LocateSelected()')) {
         throw 'Row clicks must share binding checks and support quick repeated clicks while paused.'
     }
@@ -59,7 +72,7 @@ try {
     if (!$focus -or $focus.Previous.OpCode.Code -ne 'Ldc_I4_1' -or
         $focus.Previous.Previous.OpCode.Code -ne 'Ldc_I4_1' -or
         $focus.Previous.Previous.Previous.Operand -ne 2.0 -or
-        !(Find-Call $locate '::CanLocateTarget(Geyser)')) {
+        !(Find-Call $locate '::CanLocateTarget(KPrefabID)')) {
         throw 'Location requires the current valid target and the stock camera return action.'
     }
 
@@ -67,6 +80,18 @@ try {
     $nativeFocus = $gameUtil.Methods | Where-Object { $_.Name -eq 'FocusCamera' -and $_.Parameters.Count -eq 4 }
     if (!(Find-Call $nativeFocus 'NotificationScreen_TemporaryActions::CreateCameraReturnActionButton(UnityEngine.Vector3)')) {
         throw 'The installed game focus path no longer registers a temporary return button.'
+    }
+
+    $findRow = $picker.Methods | Where-Object Name -eq 'FindNativeRowPrefab'
+    $makeRow = $picker.Methods | Where-Object Name -eq 'TryMakeNativeRow'
+    if (!(Find-Call $findRow 'DetailsScreen::GetSideScreen(System.Int32)') -or
+        !(Find-Call $makeRow 'Util::KInstantiateUI(UnityEngine.GameObject,UnityEngine.GameObject,System.Boolean)')) {
+        throw 'Target rows must prefer the original game Geotuner prefab.'
+    }
+    $panelHeight = ($picker.Fields | Where-Object Name -eq 'PanelHeight').Constant
+    $rowHeight = ($picker.Fields | Where-Object Name -eq 'RowHeight').Constant
+    if ($panelHeight -ne 270 -or $rowHeight -ne 32) {
+        throw 'Unexpected target list size. Keep the compact panel and full-height touch rows.'
     }
 
     Write-Output 'PASS: native secondary target list, checked choices, idempotent binding, quick-repeat location and native return action.'

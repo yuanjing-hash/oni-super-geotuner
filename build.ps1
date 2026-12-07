@@ -56,6 +56,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Rate fixture compilation failed.' }
 & $testExecutable
 if ($LASTEXITCODE -ne 0) { throw 'Rate fixture failed.' }
 
+$programTest = Join-Path $checks 'TuningProgramTests.exe'
+& $Compiler /nologo /target:exe /langversion:7.3 /deterministic+ /warnaserror+ "/out:$programTest" `
+    (Join-Path $PSScriptRoot 'src/TuningRates.cs') (Join-Path $PSScriptRoot 'src/TuningProgramMath.cs') `
+    (Join-Path $PSScriptRoot 'src/SuperTunerProgram.cs') (Join-Path $PSScriptRoot 'tests/TuningProgramTests.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Tuning program fixture compilation failed.' }
+& $programTest
+if ($LASTEXITCODE -ne 0) { throw 'Tuning program fixture failed.' }
+
 $dll = Join-Path $runtime 'OniSuperGeotuner.dll'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' -File |
     Sort-Object Name | ForEach-Object FullName)

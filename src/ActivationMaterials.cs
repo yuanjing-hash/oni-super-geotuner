@@ -2,6 +2,21 @@ namespace OniSuperGeotuner
 {
     internal static class ActivationMaterials
     {
+        internal static bool TryGet(KPrefabID target, out Tag material, out float mass)
+        {
+            var geyser = target == null ? null : target.GetComponent<Geyser>();
+            if (geyser != null)
+                return TryGet(geyser, out material, out mass);
+            if (target != null && NativeFeatureTuning.TryGetProduct(target, out SimHashes product))
+            {
+                Resolve(product, target.PrefabID().Name, out material, out mass);
+                return true;
+            }
+            material = default(Tag);
+            mass = 0f;
+            return false;
+        }
+
         internal static bool TryGet(Geyser geyser, out Tag material, out float mass)
         {
             material = default(Tag);
@@ -120,6 +135,7 @@ namespace OniSuperGeotuner
                     mass = 300f;
                     return true;
                 case SimHashes.CrudeOil:
+                case SimHashes.Petroleum:
                 case SimHashes.SourGas:
                     material = SimHashes.RefinedCarbon;
                     mass = 500f;

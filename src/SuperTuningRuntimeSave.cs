@@ -24,11 +24,10 @@ namespace OniSuperGeotuner
         {
             StateMachine.BaseState current = instance.GetCurrentState();
             if (!(instance is GeyserInstance geyserState) ||
-                !EruptionTimers.TryGetValue(geyserState, out EruptionTimer _) ||
-                !TryGetActiveClaim(geyserState.master, out Claim claim))
+                !TryGetActiveGeyserClaim(geyserState.master, out _))
                 return current;
 
-            Geyser geyser = claim.Target;
+            Geyser geyser = geyserState.master;
             Geyser.States states = geyserState.sm;
             var configuration = geyser.configuration;
             float active = geyser.RemainingActiveTime();
@@ -47,7 +46,8 @@ namespace OniSuperGeotuner
                 case SavedPhase.Dormant: return states.dormant;
                 case SavedPhase.PreErupt: return states.pre_erupt;
                 // Preserve either of the native erupting/overpressure leaves when the native calendar is erupting.
-                case SavedPhase.Erupt: return current;
+                case SavedPhase.Erupt:
+                    return current == states.erupt.overpressure ? current : states.erupt.erupting;
                 default: return states.idle;
             }
         }

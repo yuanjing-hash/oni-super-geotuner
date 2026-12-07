@@ -15,6 +15,82 @@ namespace OniSuperGeotuner
         private static readonly ConditionalWeakTable<GeyserInstance, EruptionTimer> EruptionTimers =
             new ConditionalWeakTable<GeyserInstance, EruptionTimer>();
 
+        private static readonly ConditionalWeakTable<Geyser.States, GeyserState> ControlledRestStates =
+            new ConditionalWeakTable<Geyser.States, GeyserState>();
+        private static bool calendarHookInstalled;
+
+        private static void SetControlledPhase(GeyserInstance instance, bool wantsEmission)
+        {
+            if (EruptionTimers.TryGetValue(instance, out EruptionTimer timer))
+                timer.Cancel();
+
+            if (wantsEmission)
+            {
+                if (!instance.IsInsideState(instance.sm.erupt))
+                    instance.GoTo(instance.sm.erupt);
+            }
+            else if (ControlledRestStates.TryGetValue(instance.sm, out GeyserState rest) &&
+                !ReferenceEquals(instance.GetCurrentState(), rest))
+            {
+                instance.GoTo(rest);
+            }
+        }
+
+        // A separate waiting state has no native timer. Leaving the original dormant/idle
+        // states cancels their pending callbacks, including the companion mod's reschedulers.
+        [HarmonyPatch(typeof(Geyser.States), nameof(Geyser.States.InitializeStates))]
+        private static class ControlledRestPatch
+        {
+            private static void Postfix(Geyser.States __instance)
+            {
+                if (ControlledRestStates.TryGetValue(__instance, out _))
+                    return;
+
+                var rest = new GeyserState();
+                __instance.BindState(__instance.root, rest, "oniSuperGeotunerRest");
+                rest.PlayAnim("inactive").ToggleMainStatusItem(Db.Get().MiscStatusItems.SpoutDormant);
+                ControlledRestStates.Add(__instance, rest);
+            }
+        }
+
+        [HarmonyPatch(typeof(Geyser), nameof(Geyser.AlterTime))]
+        internal static class NativeCalendarPatch
+        {
+            internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var code = new List<CodeInstruction>(instructions);
+                MethodInfo original = AccessTools.DeclaredMethod(typeof(StateMachine.Instance),
+                    nameof(StateMachine.Instance.GoTo), new[] { typeof(StateMachine.BaseState) });
+                MethodInfo select = AccessTools.DeclaredMethod(typeof(SuperTuningRuntime), nameof(SelectNativeCalendarState));
+                var calls = code.FindAll(instruction => instruction.Calls(original));
+
+                calendarHookInstalled = calls.Count == 6 && calls.TrueForAll(instruction => instruction.blocks.Count == 0);
+                if (!calendarHookInstalled)
+                {
+                    UnityEngine.Debug.LogWarning("[OniSuperGeotuner] The native geyser calendar transitions were not recognized.");
+                    return code;
+                }
+
+                foreach (CodeInstruction instruction in calls)
+                {
+                    int index = code.IndexOf(instruction);
+                    instruction.opcode = OpCodes.Ldarg_0;
+                    instruction.operand = null;
+                    code.Insert(index + 1, new CodeInstruction(OpCodes.Call, select));
+                }
+                return code;
+            }
+        }
+
+        private static void SelectNativeCalendarState(StateMachine.Instance instance, StateMachine.BaseState destination,
+            Geyser geyser)
+        {
+            // AlterTime still updates the game's clock offset and its save fields. The station owns
+            // the active transition until release, when the normal calendar routing runs again.
+            if (!TryGetActiveGeyserClaim(geyser, out _))
+                instance.GoTo(destination);
+        }
+
         [HarmonyPatch(typeof(Geyser), nameof(Geyser.ApplyConfigurationEmissionValues))]
         internal static class EmissionRatePatch
         {
@@ -147,7 +223,7 @@ namespace OniSuperGeotuner
 
             internal void Schedule(bool insideEnter)
             {
-                if (pending != null || TryGetActiveClaim(instance.master, out Claim _))
+                if (pending != null || TryGetActiveGeyserClaim(instance.master, out Claim _))
                     return;
 
                 float delay = remaining(instance);
@@ -175,7 +251,7 @@ namespace OniSuperGeotuner
 
                 pending = null;
                 handle = default;
-                if (instance.IsInsideState(source) && !TryGetActiveClaim(instance.master, out Claim _))
+                if (instance.IsInsideState(source) && !TryGetActiveGeyserClaim(instance.master, out Claim _))
                     instance.GoTo(destination);
             }
 

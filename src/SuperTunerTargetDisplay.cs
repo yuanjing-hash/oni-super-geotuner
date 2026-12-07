@@ -13,7 +13,7 @@ namespace OniSuperGeotuner
 
         [MyCmpReq] private SuperTuner tuner = null;
 
-        private Geyser trackedTarget;
+        private KPrefabID trackedTarget;
         private KBatchedAnimController source;
         private KAnimFile[] sourceFiles;
         private KBatchedAnimController preview;
@@ -38,7 +38,7 @@ namespace OniSuperGeotuner
 
         private void Refresh()
         {
-            Geyser target = tuner.PreviewTarget;
+            KPrefabID target = tuner.PreviewTarget;
             if (!ReferenceEquals(target, trackedTarget))
             {
                 trackedTarget = target;
