@@ -1,0 +1,29 @@
+超级调谐 / Super Geotuner
+代码许可证 / Source code license
+
+本项目的原创模组代码、构建脚本和测试使用 Mozilla Public License 2.0。
+授权覆盖 src/、tests/ 及 build.ps1 中的原创代码。授权也覆盖自制美术的制作脚本 art/build_station.py 和 art/kanim.py。
+机身美术、编译后的动画资源和工坊封面按各自适用的权利处理。游戏和第三方内容适用各自的条款。
+
+本授权也涵盖 v0.2.2 已发布版本中上述范围的代码。
+请按安装包的版本号选择同名 v 开头的 Git 标签以取得对应源码。
+
+源码仓库
+https://github.com/yuanjing-hash/oni-super-geotuner
+版本标签
+https://github.com/yuanjing-hash/oni-super-geotuner/tags
+v0.2.2 对应源码
+https://github.com/yuanjing-hash/oni-super-geotuner/tree/v0.2.2
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+The grant covers original mod code under src/ and tests/ and in
+build.ps1. It also covers the original asset-authoring scripts art/build_station.py and art/kanim.py.
+The station artwork, compiled animation assets and Workshop cover have separate applicable rights.
+Game and third-party materials follow their respective terms.
+
+The grant also covers the above code in the already distributed v0.2.2.
+To obtain the source for an installed build, use the matching v-prefixed
+version tag in the repository linked above.

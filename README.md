@@ -37,3 +37,11 @@ pwsh ./build.ps1 -GameManaged 'D:\Games\OxygenNotIncluded\OxygenNotIncluded_Data
 ```
 
 构建会验证原有 KAnim 图标和动画、执行产量与阶段测试，并核对安装 ZIP。安装包包含模组 DLL、Klei 元数据、原创机身动画与安装说明。机身上的缩影在游戏中读取当前目标的外观。
+
+## 代码许可证 / Source code license
+
+原创模组代码使用 **MPL-2.0**，包括已发布的 v0.2.2。机身美术、编译后的动画资源和工坊封面按各自适用的权利处理。
+
+The original mod code is licensed under **MPL-2.0**, including the code in the published v0.2.2. The station artwork, compiled animation assets and Workshop cover have separate applicable rights.
+
+[许可证 / License](LICENSE) · [授权范围与对应源码 / License scope and corresponding source](SOURCE-LICENSE.txt)

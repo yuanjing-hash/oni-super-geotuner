@@ -31,3 +31,7 @@ Build a Super Geotuner to control the output and timing of analyzed geysers, vol
 The station uses the same research unlock as the regular Geotuner and takes 400 kg of Steel plus 100 kg of Diamond to build. Select a target on the same asteroid, deliver the one-time material cost, and have a Duplicant with Field Research commission it. Existing paid bindings carry over.
 
 Oil wells keep their original water supply, pressure release, and ground outlet. Tidal Springs draw on stored liquid. Supported custom geysers can also be tuned.
+
+[h2]源码许可证 / Source code license[/h2]
+模组原创代码使用 MPL-2.0，许可证与各版本源码见 [url=https://github.com/yuanjing-hash/oni-super-geotuner]GitHub[/url]。
+The original mod code is licensed under MPL-2.0. The license and versioned source are available on [url=https://github.com/yuanjing-hash/oni-super-geotuner]GitHub[/url].

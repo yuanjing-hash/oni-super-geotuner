@@ -70,10 +70,12 @@ $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter 
 & $Compiler /nologo /target:library /langversion:7.3 /deterministic+ /optimize+ /warnaserror+ `
     "/out:$dll" @references @sources
 if ($LASTEXITCODE -ne 0) { throw 'Super Geotuner compilation failed.' }
-$runtimeFiles = @('OniSuperGeotuner.dll', 'mod.yaml', 'mod_info.yaml') + $animPaths
+$runtimeFiles = @('OniSuperGeotuner.dll', 'mod.yaml', 'mod_info.yaml', 'LICENSE.txt', 'SOURCE-LICENSE.txt') + $animPaths
 $textPaths = @{
     'mod.yaml' = "$runtimePath/mod.yaml"
     'mod_info.yaml' = "$runtimePath/mod_info.yaml"
+    'LICENSE' = "$runtimePath/LICENSE.txt"
+    'SOURCE-LICENSE.txt' = "$runtimePath/SOURCE-LICENSE.txt"
     'docs/install.txt' = '使用说明.txt'
 }
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
